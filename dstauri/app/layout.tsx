@@ -12,7 +12,6 @@ import { cn } from "@/lib/utils"
 import { AppShell } from "@/components/layout/app-shell"
 
 import "./globals.css"
-import "./cinema.css"
 
 // Fonts are bundled in public/fonts so the app never needs a network request
 // to Google Fonts (offline installs and the Tauri webview both benefit).

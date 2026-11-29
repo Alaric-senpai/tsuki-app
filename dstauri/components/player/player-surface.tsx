@@ -102,7 +102,7 @@ export function PlayerSurface({
         <>
           {!ready ? (
             <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-              <div className="flex items-center gap-2 rounded-full bg-pb-ink/90 px-3 py-1.5 text-xs text-pb-bone">
+              <div className="flex items-center gap-2 rounded-full bg-black/60 px-3 py-1.5 text-xs text-white">
                 <LoaderCircleIcon className="size-3.5 animate-spin" />
                 Loading player…
               </div>
@@ -115,7 +115,7 @@ export function PlayerSurface({
             width="100%"
             height="100%"
             fallback={
-              <div className="flex h-full w-full items-center justify-center text-xs text-pb-bone/70">
+              <div className="flex h-full w-full items-center justify-center text-xs text-white/70">
                 Loading player…
               </div>
             }

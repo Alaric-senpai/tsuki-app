@@ -16,7 +16,7 @@ export function SectionHeader({
     <div className="mb-4 flex items-end justify-between gap-4">
       <div className="min-w-0">
         {eyebrow ? (
-          <p className="pb-meta text-[0.55rem] text-muted-foreground">{eyebrow}</p>
+          <p className="telemetry text-[0.55rem] text-muted-foreground">{eyebrow}</p>
         ) : null}
         <h2 className="font-heading text-lg font-semibold tracking-tight text-foreground">
           {title}
@@ -25,7 +25,7 @@ export function SectionHeader({
       {href ? (
         <Link
           href={href}
-          className="pb-meta flex shrink-0 items-center gap-1 text-primary transition-opacity hover:opacity-80"
+          className="telemetry flex shrink-0 items-center gap-1 text-primary transition-opacity hover:opacity-80"
         >
           {actionLabel}
           <ArrowRightIcon className="size-3" />

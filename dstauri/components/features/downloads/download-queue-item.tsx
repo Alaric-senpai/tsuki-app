@@ -61,7 +61,7 @@ export function DownloadQueueItem({
         ? (snapshot.downloadedBytes / snapshot.totalBytes) * 100
         : 0
 
-  const telemetryParts = [
+  const telemetry = [
     snapshot.totalBytes > 0
       ? `${formatBytes(snapshot.downloadedBytes)} / ${formatBytes(snapshot.totalBytes)}`
       : formatBytes(snapshot.downloadedBytes),
@@ -70,7 +70,7 @@ export function DownloadQueueItem({
     snapshot.currentFormat,
   ]
     .filter(Boolean)
-    .join(", ")
+    .join(" · ")
 
   return (
     <article
@@ -88,8 +88,8 @@ export function DownloadQueueItem({
           <p className="truncate text-sm font-medium text-foreground">
             {snapshot.title || `Episode #${snapshot.episodeId}`}
           </p>
-          <p className="pb-meta truncate text-[0.55rem] text-muted-foreground">
-            {telemetryParts}
+          <p className="telemetry truncate text-[0.55rem] text-muted-foreground">
+            {telemetry}
           </p>
         </div>
         <StatusChip tone={meta.tone} label={meta.label} />
