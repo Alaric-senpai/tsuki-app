@@ -1,5 +1,7 @@
-name: CI
+name: Tests
 
+# Pure testing workflow. It runs on release branches and PRs so the remote is
+# the single source of truth for gates; it never creates or publishes a release.
 on:
   push:
     branches: [main, master, "1.1.*"]
