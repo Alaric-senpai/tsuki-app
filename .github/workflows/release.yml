@@ -55,7 +55,7 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
           EVENT_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
         run: |
-          version=$(jq -r '.version' package.json)
+          version=$(jq -r '.version' dstauri/package.json)
           tag="v${version}"
           sha="$EVENT_SHA"
 
