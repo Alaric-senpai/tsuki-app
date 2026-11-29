@@ -1,6 +1,14 @@
 name: Release
 
+# Releases are created only from main. The Tests workflow runs on every push
+# (including merges to main) and on PRs; this workflow waits for that run to
+# finish successfully on main before building anything. Release branches never
+# create a release.
 on:
+  workflow_run:
+    workflows: ["Tests"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       skip_ci_check:
@@ -8,18 +16,13 @@ on:
         type: boolean
         default: false
       tag:
-        description: "Release tag to publish (e.g. v1.1.2)"
+        description: "Override the tag (e.g. v1.1.4); leave empty to use package.json version"
         type: string
-        required: true
-        default: "v1.1.2"
-  push:
-    tags:
-      - "v*"
+        required: false
+        default: ""
 
-# main is production: a tag is only published after the CI workflow (including
-# the aggregate "All checks" gate) has passed on that exact commit.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-main
   cancel-in-progress: false
 
 permissions:
@@ -27,31 +30,100 @@ permissions:
   actions: read
 
 jobs:
+  version:
+    name: Resolve release version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      sha: ${{ steps.resolve.outputs.sha }}
+      skip: ${{ steps.resolve.outputs.skip }}
+    steps:
+      - name: Checkout commit under test
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Resolve version and tag state
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+          EVENT_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          version=$(jq -r '.version' package.json)
+          tag="v${version}"
+          sha="$EVENT_SHA"
+
+          if [ -n "$INPUT_TAG" ]; then
+            tag="$INPUT_TAG"
+            version="${INPUT_TAG#v}"
+          fi
+
+          # A tag already exists when this version was released from a branch
+          # before this workflow was tightened, or when a manual dispatch is
+          # repeated. Skip so a merge never creates a duplicate release.
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" >/dev/null 2>&1; then
+            echo "Tag ${tag} already exists; skipping release."
+            skip=true
+          else
+            skip=false
+          fi
+
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "skip=${skip}" >> "$GITHUB_OUTPUT"
+
+      - name: Create release tag on main
+        if: steps.resolve.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ steps.resolve.outputs.tag }}"
+          sha="${{ steps.resolve.outputs.sha }}"
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/tags/${tag}" -f sha="${sha}"
+
   verify-ci:
     name: Verify CI passed for this commit
+    needs: version
+    if: needs.version.outputs.skip == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require a successful CI run
-        if: github.event_name != 'workflow_dispatch' || inputs.skip_ci_check == false
+      - name: Triggered by a successful Tests run on main
+        if: github.event_name == 'workflow_run'
+        run: echo "Tests completed successfully on main for ${{ needs.version.outputs.sha }}."
+
+      - name: Require a successful All checks run (manual dispatch)
+        if: github.event_name == 'workflow_dispatch' && inputs.skip_ci_check == false
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          COMMIT_SHA: ${{ github.sha }}
+          COMMIT_SHA: ${{ needs.version.outputs.sha }}
         run: |
           # The check-runs list endpoint is per commit, not a `head_sha` query.
-          # Accept any successful "All checks" run for this exact commit: a tag
-          # push creates a newer, still-queued run whose conclusion is null.
           passed=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${COMMIT_SHA}/check-runs?per_page=100" \
             --jq '[.check_runs[] | select(.name == "All checks" and .conclusion == "success")] | length')
           if [ "$passed" = "0" ]; then
-            echo "CI's 'All checks' gate has not passed for ${COMMIT_SHA}."
-            echo "Merge a PR into main (or re-run CI) before publishing a release."
+            echo "Tests' 'All checks' gate has not passed for ${COMMIT_SHA}."
+            echo "Merge a PR into main (or re-run Tests) before publishing a release."
             exit 1
           fi
           echo "CI passed for ${COMMIT_SHA}."
 
+      - name: Emergency override acknowledged
+        if: github.event_name == 'workflow_dispatch' && inputs.skip_ci_check
+        run: echo "CI verification was skipped by operator request."
+
   publish-tauri:
-    needs: verify-ci
+    needs: [version, verify-ci]
+    if: needs.version.outputs.skip == 'false' && needs.verify-ci.result == 'success'
+    name: Publish ${{ matrix.name }} release
     permissions:
       contents: write
     defaults:
@@ -78,8 +150,11 @@ jobs:
     runs-on: ${{ matrix.platform }}
 
     steps:
-      - name: Checkout repository
+      - name: Checkout commit under test
         uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+          fetch-depth: 0
 
       - name: Use Node 24
         uses: actions/setup-node@v5
@@ -124,16 +199,16 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: dstauri
-          # Follow the pushed tag so hotfix tags (e.g. v1.1.1-hotfix.1)
-          # publish their own release without retagging the original one.
-          tagName: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-          releaseName: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          # main is the only branch allowed to create releases; the version job
+          # has already resolved and created this tag from the tested commit.
+          tagName: ${{ needs.version.outputs.tag }}
+          releaseName: ${{ needs.version.outputs.tag }}
           releaseBody: |
             ${{ steps.notes.outputs.body }}
 
             See the assets below to download this version.
             The Windows portable executable requires the Microsoft Edge WebView2 Runtime.
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
           generateReleaseNotes: false
           retryAttempts: 2
@@ -169,7 +244,7 @@ jobs:
           $assetPath = Join-Path $env:RUNNER_TEMP $assetName
 
           Copy-Item -LiteralPath $binaryPath -Destination $assetPath
-          gh release upload "v$version" $assetPath --clobber
+          gh release upload "${{ needs.version.outputs.tag }}" $assetPath --clobber
 
       - name: Release summary
         if: steps.tauri.outputs.releaseHtmlUrl != ''

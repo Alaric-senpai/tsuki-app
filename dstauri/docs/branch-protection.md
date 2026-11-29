@@ -12,13 +12,17 @@ CI-verified pull request.
 - Administrators are **not** additionally restricted (`enforce_admins: false`), so an admin can still
   recover the branch in an emergency. Keep that exception in mind when reviewing.
 
-`All checks` is the aggregate job at the bottom of `.github/workflows/ci.yml`; it succeeds only when
+`All checks` is the aggregate job at the bottom of `.github/workflows/test.yml`; it succeeds only when
 both the Rust gates (`cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`) and the frontend
-gates (typecheck, test, lint, static-export build) succeed. CI runs on pushes and PRs to `main`,
-`master` and `1.1.2`, so the check is present on a PR from `1.1.2` into `main`.
+gates (typecheck, test, lint, static-export build) succeed. The pure-testing workflow runs on pushes
+and PRs to `main`, `master` and `1.1.*`, so the check is present on a PR from a release branch into
+`main`. It never creates a release.
 
-The Release workflow additionally verifies that `All checks` succeeded for *the exact commit* a `v*`
-tag points at before building installers, so a tag cannot bypass CI.
+Releases are triggered only by a successful `Tests` run on `main`. `.github/workflows/release.yml`
+waits for that run, resolves the version from `package.json`, creates the `v*` tag on the tested
+commit (if it does not already exist) and publishes the installers. Pushing a tag from a release
+branch does **not** trigger a release. For manual dispatch, Release still re-verifies that
+`All checks` passed for the exact commit.
 
 ## How the rules were applied
 
