@@ -2,6 +2,15 @@
 
 export type AppRelease = { version: string, notes: string, assetName: string, url: string, 
 /**
+ * SHA-256 published by GitHub as `digest: sha256:<hex>` for this asset.
+ */
+digest: string | null, 
+/**
  * serde_json sends JS numbers; ts-rs would otherwise emit `bigint`.
  */
-size: number, };
+size: number, 
+/**
+ * Set when the startup check already downloaded the installer in the
+ * background; the dialog then only has to open it.
+ */
+downloadedPath: string | null, };

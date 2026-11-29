@@ -48,7 +48,7 @@ export function ConsoleView({
   return (
     <div className={cn("space-y-2", className)}>
       <div className="flex items-center justify-between">
-        <span className="telemetry text-[0.5rem] uppercase text-muted-foreground">
+        <span className="pb-meta text-[0.5rem] normal-case text-muted-foreground">
           Console
         </span>
         <Button

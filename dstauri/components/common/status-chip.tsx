@@ -27,7 +27,7 @@ export function StatusChip({
       )}
     >
       <span className={cn("size-1.5 rounded-full", TONES[tone])} />
-      <span className="telemetry text-[0.55rem] text-muted-foreground">{label}</span>
+      <span className="pb-meta text-[0.55rem] text-muted-foreground">{label}</span>
     </span>
   )
 }

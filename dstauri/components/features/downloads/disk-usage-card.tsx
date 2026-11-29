@@ -46,7 +46,7 @@ export function DiskUsageCard({ className }: { className?: string }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm font-medium text-foreground">Disk usage</p>
-          <p className="telemetry text-[0.6rem] text-muted-foreground">
+          <p className="pb-meta text-[0.6rem] text-muted-foreground">
             {usage
               ? `${formatBytes(usage.totalBytes)} across ${usage.totalFiles} file${usage.totalFiles === 1 ? "" : "s"}`
               : "Scanning download folders…"}
@@ -65,7 +65,7 @@ export function DiskUsageCard({ className }: { className?: string }) {
             >
               <span className="truncate">{row.name}</span>
               <span className="shrink-0 tabular-nums">
-                {formatBytes(row.bytes)} · {row.files} file{row.files === 1 ? "" : "s"}
+                {formatBytes(row.bytes)}, {row.files} file{row.files === 1 ? "" : "s"}
               </span>
             </li>
           ))}

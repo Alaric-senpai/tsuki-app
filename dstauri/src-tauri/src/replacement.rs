@@ -21,7 +21,7 @@ use crate::media_ids;
 use crate::sources::browse::SourceSeries;
 use crate::sources::{
     animecube_live, animekhor, animexin, donghuastream, dongsub, is_streamplay_url, lmanime,
-    luciferdonghua, source_for_url, wowtpix,
+    luciferdonghua, source_for_url, wowtopix,
 };
 
 /// Result of one background repair pass.
@@ -43,7 +43,7 @@ pub fn allowed_source(source: &str) -> bool {
         animecube_live::SOURCE_KEY,
         dongsub::SOURCE_KEY,
         lmanime::SOURCE_KEY,
-        wowtpix::SOURCE_KEY,
+        wowtopix::SOURCE_KEY,
         luciferdonghua::SOURCE_KEY,
         animexin::SOURCE_KEY,
     ]

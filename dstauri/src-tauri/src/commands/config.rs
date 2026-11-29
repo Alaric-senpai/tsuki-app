@@ -1,5 +1,7 @@
 //! Configuration IPC commands.
 
+use std::path::Path;
+
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
@@ -45,14 +47,28 @@ pub fn open_in_external_player(
     state: State<'_, AppState>,
     path: String,
 ) -> Result<(), AppError> {
+    // The frontend can only ask for files inside a known download folder.
+    // Canonicalising both sides defeats `../`, absolute paths and symlinks.
+    let file = Path::new(&path);
+    if !state.is_allowed_download_path(file) {
+        return Err(AppError::config(
+            "Only files in a configured download folder can be opened here.",
+        ));
+    }
+    let file = std::fs::canonicalize(file)
+        .map_err(|err| AppError::io_with("That file could not be read.", err.to_string()))?;
+
     let configured = state.config()?.player.external_player.trim().to_string();
     if configured.is_empty() {
-        return app.opener().open_path(path, None::<&str>).map_err(|err| {
-            AppError::io_with(
-                "Could not open the file with the default player.",
-                err.to_string(),
-            )
-        });
+        return app
+            .opener()
+            .open_path(file.to_string_lossy().as_ref(), None::<&str>)
+            .map_err(|err| {
+                AppError::io_with(
+                    "Could not open the file with the default player.",
+                    err.to_string(),
+                )
+            });
     }
 
     let mut parts = split_command(&configured).into_iter();
@@ -61,7 +77,7 @@ pub fn open_in_external_player(
         .ok_or_else(|| AppError::config("The external player command is empty."))?;
     let mut command = std::process::Command::new(program);
     command.args(parts);
-    command.arg(&path);
+    command.arg(&file);
     command
         .spawn()
         .map(|_| ())

@@ -55,7 +55,7 @@ export function SeriesGrid({
               variant="ghost"
               size="icon-xs"
               aria-label={`Edit ${item.name}`}
-              className="absolute right-2 top-2 z-10 bg-background/70 opacity-0 backdrop-blur transition-opacity focus-visible:opacity-100 group-hover/card:opacity-100"
+              className="absolute right-2 top-2 z-10 bg-background/90 opacity-0 transition-opacity duration-150 motion-reduce:transition-none focus-visible:opacity-100 group-hover/card:opacity-100"
               onClick={() => onEdit(item)}
             >
               <PencilIcon />

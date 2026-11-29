@@ -5,9 +5,11 @@
 //! default handler. No signing keys or private endpoints are needed; the user
 //! stays in control of the actual installation prompt.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 use ts_rs::TS;
 
@@ -16,6 +18,7 @@ use crate::error::AppError;
 use crate::events;
 
 const API: &str = "https://api.github.com/repos/Alaric-senpai/tsuki-app/releases/latest";
+const MAX_INSTALLER_BYTES: u64 = 500 * 1024 * 1024;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
@@ -25,6 +28,9 @@ pub struct AppRelease {
     pub notes: String,
     pub asset_name: String,
     pub url: String,
+    /// SHA-256 published by GitHub as `digest: sha256:<hex>` for this asset.
+    #[serde(default)]
+    pub digest: Option<String>,
     /// serde_json sends JS numbers; ts-rs would otherwise emit `bigint`.
     #[ts(as = "f64")]
     pub size: u64,
@@ -65,7 +71,55 @@ fn target_fragments() -> &'static [&'static str] {
     }
 }
 
-fn pick_asset(assets: &[serde_json::Value]) -> Option<(String, String, u64)> {
+/// Reject anything that is not a plain installer filename. A release asset
+/// name is remote data and used as a local path component, so `..`, absolute
+/// paths, separators, NULs and odd characters are never allowed.
+fn safe_asset_name(name: &str) -> Option<&str> {
+    if name.is_empty()
+        || name.len() > 200
+        || Path::new(name).file_name().and_then(|v| v.to_str()) != Some(name)
+        || name.contains('\\')
+        || name.contains("..")
+        || name
+            .chars()
+            .any(|ch| !(ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '+')))
+    {
+        return None;
+    }
+    let lower = name.to_ascii_lowercase();
+    if !["exe", "msi", "appimage", "deb", "rpm", "dmg"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+    {
+        return None;
+    }
+    Some(name)
+}
+
+/// Download URLs must come from the project's GitHub release, not from an
+/// arbitrary field in the payload.
+pub(crate) fn trusted_download_url(url: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(url) else {
+        return false;
+    };
+    if parsed.scheme() != "https" {
+        return false;
+    }
+    matches!(
+        parsed.host_str(),
+        Some("github.com") | Some("objects.githubusercontent.com")
+    ) && parsed
+        .path()
+        .starts_with("/Alaric-senpai/tsuki-app/releases/download/")
+}
+
+fn digest_hex(value: Option<&str>) -> Option<String> {
+    let raw = value?.strip_prefix("sha256:")?;
+    (raw.len() == 64 && raw.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .then(|| raw.to_ascii_lowercase())
+}
+
+fn pick_asset(assets: &[serde_json::Value]) -> Option<(String, String, Option<String>, u64)> {
     let fragments = target_fragments();
     for fragment in fragments {
         if let Some(asset) = assets.iter().find(|item| {
@@ -76,20 +130,22 @@ fn pick_asset(assets: &[serde_json::Value]) -> Option<(String, String, u64)> {
             let name = asset
                 .get("name")
                 .and_then(serde_json::Value::as_str)
-                .unwrap_or("installer")
+                .and_then(safe_asset_name)?
                 .to_string();
             let url = asset
                 .get("browser_download_url")
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("")
                 .to_string();
+            if !trusted_download_url(&url) {
+                continue;
+            }
+            let digest = digest_hex(asset.get("digest").and_then(serde_json::Value::as_str));
             let size = asset
                 .get("size")
                 .and_then(serde_json::Value::as_u64)
                 .unwrap_or(0);
-            if !url.is_empty() {
-                return Some((name, url, size));
-            }
+            return Some((name, url, digest, size));
         }
     }
     None
@@ -144,7 +200,7 @@ pub async fn check_for_update() -> Result<Option<AppRelease>, AppError> {
         .and_then(serde_json::Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let Some((asset_name, url, size)) = pick_asset(&assets) else {
+    let Some((asset_name, url, digest, size)) = pick_asset(&assets) else {
         return Ok(None);
     };
     Ok(Some(AppRelease {
@@ -158,6 +214,7 @@ pub async fn check_for_update() -> Result<Option<AppRelease>, AppError> {
             .collect(),
         asset_name,
         url,
+        digest,
         size,
         downloaded_path: None,
     }))
@@ -166,8 +223,33 @@ pub async fn check_for_update() -> Result<Option<AppRelease>, AppError> {
 /// Download the installer into `<app_data>/updates`. Returns the local path so
 /// the UI can show where it was saved and open it later.
 pub async fn download(data_dir: &Path, release: &AppRelease) -> Result<String, AppError> {
+    // Revalidate every remote-derived field: this struct crosses IPC and may
+    // have been modified by the frontend.
+    let name = safe_asset_name(&release.asset_name).ok_or_else(|| {
+        AppError::config("That installer name is not valid; the download was refused.")
+    })?;
+    if !trusted_download_url(&release.url) {
+        return Err(AppError::config(
+            "That installer URL is not from the Tsuki release; the download was refused.",
+        ));
+    }
+    let expected = digest_hex(release.digest.as_deref()).ok_or_else(|| {
+        AppError::source_with(
+            "This release has no published checksum; automatic install is disabled.",
+            "Download the installer from the release page instead.",
+        )
+    })?;
+    if release.size > MAX_INSTALLER_BYTES {
+        return Err(AppError::source_with(
+            "The published installer size is too large to trust.",
+            format!("{} bytes", release.size),
+        ));
+    }
+
     let client = reqwest::Client::builder()
         .user_agent(format!("Tsuki/{}/app-updater", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_secs(120))
+        .redirect(reqwest::redirect::Policy::limited(5))
         .build()
         .map_err(|error| {
             AppError::internal_with("Could not initialise the updater.", error.to_string())
@@ -175,39 +257,83 @@ pub async fn download(data_dir: &Path, release: &AppRelease) -> Result<String, A
     let response = client.get(&release.url).send().await.map_err(|error| {
         AppError::source_with("Could not download the installer.", error.to_string())
     })?;
-    if !response.status().is_success() {
+    let response = response.error_for_status().map_err(|error| {
+        AppError::source_with("The installer download failed.", format!("HTTP {error}"))
+    })?;
+    if response
+        .headers()
+        .get(reqwest::header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok())
+        .is_some_and(|len| len > MAX_INSTALLER_BYTES)
+    {
         return Err(AppError::source_with(
-            "The installer download failed.",
-            format!("HTTP {}", response.status()),
+            "The installer is too large to trust.",
+            "The download was refused before it was saved.",
         ));
     }
     let bytes = response.bytes().await.map_err(|error| {
         AppError::source_with("The installer download was interrupted.", error.to_string())
     })?;
+    if bytes.is_empty() || bytes.len() as u64 > MAX_INSTALLER_BYTES {
+        return Err(AppError::source_with(
+            "The installer had an unexpected size.",
+            format!("{} bytes received", bytes.len()),
+        ));
+    }
+    if release.size > 0 && bytes.len() as u64 != release.size {
+        return Err(AppError::source_with(
+            "The installer size did not match the release information.",
+            format!("expected {} bytes, got {}", release.size, bytes.len()),
+        ));
+    }
+    let digest = Sha256::digest(&bytes);
+    let actual: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    if actual != expected {
+        return Err(AppError::source_with(
+            "The installer failed checksum verification and was not saved.",
+            format!("expected {expected}, got {actual}"),
+        ));
+    }
+
     let folder = data_dir.join("updates");
     std::fs::create_dir_all(&folder).map_err(|error| {
         AppError::io_with("Could not create the updates folder.", error.to_string())
     })?;
-    let path = folder.join(&release.asset_name);
+    let path = folder.join(name);
     std::fs::write(&path, &bytes)
         .map_err(|error| AppError::io_with("Could not save the installer.", error.to_string()))?;
     Ok(path.to_string_lossy().to_string())
 }
 
+fn canonical_updates_dir(data_dir: &Path) -> Result<PathBuf, AppError> {
+    let folder = data_dir.join("updates");
+    std::fs::canonicalize(&folder).map_err(|error| {
+        AppError::io_with(
+            "Tsuki's updates folder could not be checked.",
+            error.to_string(),
+        )
+    })
+}
+
 /// Hand a previously downloaded installer to the OS. Only paths inside the
 /// app's own `updates` folder are accepted, so a webview-supplied path can
-/// never open an unrelated file.
+/// never open an unrelated file. Both sides are canonicalised so symlinks
+/// cannot escape the folder.
 pub fn open(data_dir: &Path, app: &AppHandle, path: &str) -> Result<(), AppError> {
     use tauri_plugin_opener::OpenerExt;
 
     let candidate = Path::new(path);
-    if !candidate.is_file() || !candidate.starts_with(data_dir.join("updates")) {
+    let folder = canonical_updates_dir(data_dir)?;
+    let candidate = std::fs::canonicalize(candidate)
+        .map_err(|_| AppError::config("That installer is not in Tsuki's updates folder."))?;
+    if !candidate.is_file() || !candidate.starts_with(folder) {
         return Err(AppError::config(
             "That installer is not in Tsuki's updates folder.",
         ));
     }
     app.opener()
-        .open_path(path.to_string(), None::<&str>)
+        .open_path(candidate.to_string_lossy().as_ref(), None::<&str>)
         .map_err(|error| AppError::io_with("Could not open the installer.", error.to_string()))
 }
 
@@ -263,14 +389,54 @@ mod tests {
 
     #[test]
     fn installer_assets_are_selected_by_platform() {
+        let url =
+            "https://github.com/Alaric-senpai/tsuki-app/releases/download/v1.2.3/tsuki_amd64.deb";
         let assets = serde_json::json!([
-            {"name": "source.tar.gz", "browser_download_url": "https://example.test/src", "size": 1},
-            {"name": "tsuki_0.2.0_amd64.deb", "browser_download_url": "https://example.test/deb", "size": 42}
+            {"name": "source.tar.gz", "browser_download_url": url, "size": 1},
+            {"name": "tsuki_0.2.0_amd64.deb", "browser_download_url": url, "size": 42,
+             "digest": format!("sha256:{}", "a".repeat(64))}
         ]);
         let array = assets.as_array().expect("array");
         if !target_fragments().is_empty() {
             let picked = pick_asset(array).expect("a matching asset");
-            assert_eq!(picked.2, 42);
+            assert_eq!(picked.0, "tsuki_0.2.0_amd64.deb");
+            assert_eq!(picked.3, 42);
         }
+    }
+
+    #[test]
+    fn hostile_asset_names_are_rejected() {
+        for name in [
+            "../evil.deb",
+            "/tmp/evil.deb",
+            "a/b.deb",
+            "evil",
+            "..deb",
+            "é.deb",
+        ] {
+            assert!(safe_asset_name(name).is_none(), "{name} should be rejected");
+        }
+        assert!(safe_asset_name("tsuki_1.2.3_amd64.deb").is_some());
+    }
+
+    #[test]
+    fn only_release_urls_are_trusted() {
+        assert!(trusted_download_url(
+            "https://github.com/Alaric-senpai/tsuki-app/releases/download/v1.2.3/app.deb"
+        ));
+        assert!(!trusted_download_url(
+            "http://github.com/Alaric-senpai/tsuki-app/releases/download/v1.2.3/app.deb"
+        ));
+        assert!(!trusted_download_url("https://evil.test/app.deb"));
+        assert!(!trusted_download_url("https://github.com/evil/app.deb"));
+    }
+
+    #[test]
+    fn digests_are_parsed_strictly() {
+        assert_eq!(digest_hex(Some("sha256:ABCD")), None);
+        assert_eq!(
+            digest_hex(Some(&format!("sha256:{}", "B".repeat(64)))),
+            Some("b".repeat(64))
+        );
     }
 }

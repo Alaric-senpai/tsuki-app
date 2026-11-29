@@ -162,11 +162,17 @@ pub fn parse_series_cards(html: &str) -> Vec<SourceCard> {
 
 /// Episode cards from Blogger's search/label post list.
 pub fn parse_post_cards(html: &str) -> Vec<SourceCard> {
-    let Some(article) = re(r#"(?is)<article\s+class=['"]post['"][^>]*>.*?</article>"#) else {
+    // Blogger currently emits `class='post-outer-container'` with extra
+    // itemscope attributes. Accept any article whose class contains `post`,
+    // and any h3 with `post-title` among its classes (live markup also adds
+    // `itemprop='headline'` and attributes before `href` on the anchor).
+    let Some(article) =
+        re(r#"(?is)<article\b[^>]*class=['"][^'"]*post[^'"]*['"][^>]*>.*?</article>"#)
+    else {
         return Vec::new();
     };
     let Some(title_link) = re(
-        r#"(?is)<h3\s+class=['\"]post-title['\"][^>]*>\s*<a\s+href=['"]([^'"]+)['"][^>]*>(.*?)</a>"#,
+        r#"(?is)<h3\b[^>]*class=['"][^'"]*post-title[^'"]*['"][^>]*>\s*<a\b[^>]*href=['"]([^'"]+)['"][^>]*>(.*?)</a>"#,
     ) else {
         return Vec::new();
     };
@@ -354,12 +360,8 @@ pub fn parse_series(html: &str, page_url: &str) -> Option<SourceSeries> {
 pub fn parse_filters(html: &str) -> CatalogFilters {
     let Some(link) = re(r#"(?is)<a\s+href=['"][^'"]*/search/label/([^?'"/]+)['"][^>]*>(.*?)</a>"#)
     else {
-        return CatalogFilters {
-            genres: Vec::new(),
-            orders: Vec::new(),
-            statuses: Vec::new(),
-            kinds: Vec::new(),
-        };
+        log::error!("dongsub genre filter regex failed to compile");
+        return CatalogFilters::default();
     };
     let ignore = ["episode", "erotica", "hentai", "ecchi"];
     let mut genres = Vec::new();

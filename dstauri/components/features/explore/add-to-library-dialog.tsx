@@ -74,9 +74,9 @@ export function AddToLibraryDialog({
         ? `Added to ${result.seriesName}`
         : `Created ${result.seriesName}`,
       {
-        description: `${result.added} added · ${result.updated} updated · ${result.total} total${
+        description: `${result.added} added, ${result.updated} updated, ${result.total} total${
           result.queued.length > 0
-            ? ` · ${result.queued.length} queued for download`
+            ? `, ${result.queued.length} queued for download`
             : ""
         }`,
       },

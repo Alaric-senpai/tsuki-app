@@ -13,6 +13,8 @@ mod sources;
 mod state;
 mod youtube;
 
+use std::path::PathBuf;
+
 use tauri::Manager;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -52,6 +54,24 @@ fn external_navigation_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin
             true
         })
         .build()
+}
+
+/// Grant the webview asset protocol access to exactly the directories this
+/// app uses for downloads. `tauri.conf.json` ships an empty scope on purpose:
+/// a static `$HOME/**` grant would let any injected script read unrelated
+/// files via `convertFileSrc` (AGENTS.md §8).
+pub(crate) fn allow_asset_dirs<R: tauri::Runtime>(app: &impl tauri::Manager<R>, dirs: &[PathBuf]) {
+    for dir in dirs {
+        if let Err(err) = app.asset_protocol_scope().allow_directory(dir, true) {
+            log::error!(
+                "could not scope asset protocol for {}: {}",
+                dir.display(),
+                err
+            );
+        } else {
+            log::info!("asset protocol scoped to {}", dir.display());
+        }
+    }
 }
 
 /// Tray icon so downloads stay reachable while the window is hidden.
@@ -187,6 +207,26 @@ pub fn run() {
                 &data_dir,
             ))?;
 
+            // The webview may only read media from the configured global save
+            // folder and from folders already recorded on series. Folders
+            // created later are registered by the commands that create them.
+            let mut download_roots = vec![db::queries::expand_dir(
+                current
+                    .settings
+                    .get("global_save_dir")
+                    .map(String::as_str)
+                    .unwrap_or("~/Videos"),
+            )];
+            download_roots.extend(
+                tauri::async_runtime::block_on(db::queries::all_save_dirs(db.pool()))?,
+            );
+            download_roots.dedup();
+            allow_asset_dirs(app, &download_roots);
+
+            // Sources need the data dir to locate the bundled yt-dlp for the
+            // Streamplay alternative-link resolver.
+            sources::set_app_data_dir(data_dir.clone());
+
             // Explore caches live beside the other caches, never in the DB.
             let cache_root = app
                 .path()
@@ -227,6 +267,7 @@ pub fn run() {
                 db,
                 data_dir.clone(),
                 downloads,
+                download_roots,
             ));
 
             // The queue lives in memory, so reinstate anything the catalog
@@ -314,6 +355,10 @@ pub fn run() {
             commands::config::set_player_config,
             commands::config::set_explore_config,
             commands::config::set_youtube_config,
+            commands::replacements::fetch_replacement_options,
+            commands::replacements::list_replacement_options,
+            commands::replacements::apply_replacement_option,
+            commands::replacements::add_custom_replacement,
             commands::downloads::set_background_downloads,
             network::network_status,
             commands::app_updater::check_app_update,

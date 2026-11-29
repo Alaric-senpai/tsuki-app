@@ -1,4 +1,4 @@
-//! Resolve a wowtpix.com episode page to a playable media URL.
+//! Resolve a wowtopix.com episode page to a playable media URL.
 //!
 //! The theme exposes a player through `data-video`, a `meta itemprop=embedUrl`,
 //! an iframe, or a base64-encoded mirror option. Dailymotion targets are
@@ -12,9 +12,9 @@ use url::Url;
 use crate::error::AppError;
 use crate::sources::{ResolvedMedia, absolute_media_url, fetch_text, is_hls_url};
 
-use super::{SOURCE_KEY, is_wowtpix_host};
+use super::{SOURCE_KEY, is_wowtopix_host};
 
-const NAME: &str = "wowtpix.com";
+const NAME: &str = "wowtopix.com";
 
 fn rx(pattern: &str) -> Option<Regex> {
     Regex::new(pattern).ok()
@@ -28,6 +28,9 @@ fn decode_entities(input: &str) -> String {
         .replace("&#039;", "'")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
+        // WordPress emits JSON-escaped iframe tags in some templates.
+        .replace("\\/", "/")
+        .replace("\\\"", "\"")
 }
 
 fn strip_comments(html: &str) -> String {
@@ -96,7 +99,7 @@ fn internal_page(raw: &str) -> bool {
     Url::parse(raw)
         .ok()
         .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
-        .is_some_and(|host| is_wowtpix_host(&host))
+        .is_some_and(|host| is_wowtopix_host(&host))
 }
 
 /// Base64 mirror values on this theme decode to a full iframe tag.
@@ -238,7 +241,7 @@ pub fn resolved_from_html(html: &str, page_url: &str) -> Result<ResolvedMedia, A
                 page_url.to_string(),
             )
         })?;
-    let title = rx(r#"(?is)<h1[^>]*class="entry-title"[^>]*>(.*?)</h1>"#)
+    let title = rx(r#"(?is)<h1[^>]*class="(?:entry-title|entry-header-title)"[^>]*>(.*?)</h1>"#)
         .and_then(|re| re.captures(html).map(|caps| text_of(&caps[1])))
         .unwrap_or_else(|| format!("{NAME} episode"));
     let platform = platform_of(&url);
@@ -269,8 +272,9 @@ pub async fn resolve(page_url: &str) -> Result<ResolvedMedia, AppError> {
 mod tests {
     use super::*;
 
-    const EPISODE: &str = include_str!("../../../tests/fixtures/wowtpix_episode.html");
-    const PAGE: &str = "https://wowtpix.com/renegade-immortal-episode-2/";
+    const EPISODE: &str = include_str!("../../../tests/fixtures/wowtopix_episode.html");
+    const PAGE: &str =
+        "https://wowtopix.com/martial-universe-season-7-episode-1-english-subtitles/";
 
     #[test]
     fn dailymotion_embeds_become_canonical_video_urls() {
@@ -296,12 +300,15 @@ mod tests {
         let media = resolved_from_html(EPISODE, PAGE).expect("synthetic episode fixture");
         assert_eq!(
             media.url,
-            "https://www.dailymotion.com/video/k7ayn9Fhrmec9INb7bs"
+            "https://www.dailymotion.com/video/k1AsDO6AC3WL5bdFNMA"
         );
         assert_eq!(media.source, SOURCE_KEY);
         assert_eq!(media.platform, "dailymotion");
         assert!(!media.is_hls);
-        assert_eq!(media.title, "Renegade Immortal Episode 2 English Sub");
+        assert_eq!(
+            media.title,
+            "Martial Universe Season 7 Episode 1 English Subtitles"
+        );
         assert!(!media.video_id.is_empty());
     }
 
@@ -325,7 +332,7 @@ mod tests {
     #[test]
     fn internal_mirror_links_are_not_mistaken_for_media() {
         let html = r#"<div id="embed_holder">
-          <option value="https://wowtpix.com/renegade-immortal-episode-2/v/1/">Server 1</option>
+          <option value="https://wowtopix.com/renegade-immortal-episode-2/v/1/">Server 1</option>
           <iframe src="https://ok.ru/videoembed/12345"></iframe>
         </div>"#;
         let media = resolved_from_html(html, PAGE).expect("external player");

@@ -45,6 +45,7 @@ pub async fn get_series(
 /// Edit a series' name, save folder and description without touching its banner.
 #[tauri::command]
 pub async fn update_series_details(
+    app: AppHandle,
     state: State<'_, AppState>,
     id: i64,
     name: Option<String>,
@@ -62,6 +63,14 @@ pub async fn update_series_details(
     .await?;
     if !changed {
         return Err(AppError::db("That series no longer exists."));
+    }
+    if let Some(dir) = save_dir
+        .as_deref()
+        .map(queries::expand_dir)
+        .filter(|dir| dir.is_dir())
+    {
+        crate::allow_asset_dirs(&app, std::slice::from_ref(&dir));
+        state.add_download_root(dir);
     }
     series_view_by_id(pool, state.data_dir(), id).await
 }

@@ -529,3 +529,47 @@ Release decision: v1.1.1 (option A) — the remote v1.1.0 tag at legacy commit f
 | Local packaging build | deferred to CI | Fedora host was missing `rpmbuild` and `dpkg-deb`; per user direction, CI builds the release artifacts and local verification is deferred. Windows NSIS and macOS DMG cannot be cross-built on Linux. Tag pushes do not trigger `ci.yml`; `release.yml` handles tagged releases. |
 
 Tag: `v1.1.1` (remote `v1.1.0` on the legacy commit is preserved).
+
+## Evaluation session — 2026-11-29 (no code changes)
+
+Full report: `reports/evaluation-2026-11-29.md` (repository root).
+
+**Done:** manual review of Rust commands/updaters/sources, Tauri config + capabilities, CI workflows, frontend deps/routes/components, and legacy reference; live probes of all configured source homepages; Semgrep run-all scan (OSS, 10 rulesets, `--metrics=off`, 24 findings) with triage and caveats; report written.
+
+**Key findings:** critical unsigned `yt-dlp` self-updater installed into the preferred executable path (RCE); high app-installer path traversal from release JSON plus no signature; over-broad Tauri asset scope (`$HOME/**`), CSP and `opener:default`; Streamplay guard checks the input page instead of the resolved media so dead embeds reach yt-dlp; `wowtpix` module points at the wrong domain (`wowtpix.com` vs `wowtopix.com`) and its selectors match no live HTML; dongsub single-quote markup mismatch; recommendations/metadata missing on seven sources; ~5.8 MB unreferenced images and ~190 MB of `react-player` transitive deps removable; 15 mutable GitHub Action tags.
+
+**Next (P0):** verify and pin both updaters; validate resolved media URLs and fix the Streamplay/replacement gate; tighten CSP + asset scope + opener capability; fix wowtopix/dongsub parsers against live HTML; then the P1/P2 items in the report.
+
+**Known issues:** Semgrep Pro unavailable (no cross-file taint); `p/yaml` ruleset failed (exit 7), `p/nextjs` covered no files; no runtime exploitation attempted; no quality gates (`cargo clippy`, `cargo test`, `tsc --noEmit`, `bun run lint`, `bun run build`) re-run during this evaluation.
+
+**Open questions:** keep or remove `/stream` + `react-player`; keep Streamplay episodes visible with a friendly error or hidden; keep auto-download of app updates on by default; confirm the six new sources are opt-in only.
+
+## 1.1.4 implementation session — 2026-11-29
+
+**Done:**
+- Version bumped to **1.1.4** across `package.json`, `Cargo.toml`, `Cargo.lock`, `tauri.conf.json`, About and sidebar (1.1.3-1 would sort older; 1.1.3.1 is invalid semver).
+- All P0/P1/P2 fixes from the evaluation report: signed/pinned updaters, tightened Tauri CSP/capabilities/asset scope at runtime, wowtopix→wowtopix rewrite and dongsub single-quote selectors, central metadata/recommendations enrichment, logged filter fallbacks, dead-code removal (6 npm deps, 6 unreferenced components, `supports()`).
+- Custom Hallmark-designed Ink/Paper/Plum UI: `dstauri/design.md`, rewritten `app/globals.css` tokens and reskinned shell/cards/rows/dialogs with reduced-motion and accessibility rules.
+- Streamplay is now an **options workflow**: no silent YouTube swap. `sources/streamplay.rs` returns ranked `Vec<Candidate>`; `resolve_for_download()` returns a friendly error; new migration `0007_replacement_options.sql`, `commands/replacements.rs` (fetch/list/apply/custom), TS binding + `lib/ipc/replacements.ts`, and a Hallmark-styled `ReplacementOptionsDialog` in episode rows and table actions. Options are stored; only a user pick (or custom URL) updates the episode.
+
+**RAM investigation:** no unbounded leak found in app data structures. yt-dlp console buffer is capped at 40 lines (`CONSOLE_TAIL`), queue snapshots/cancels/paused are pruned on completion/removal, regex caches are static/bounded, source cache is disk-only, no QueryClient cache config exists, posters use fixed aspect frames. Real runtime memory is dominated by bundled sidecar processes and WebKitGTK; no destabilizing queue changes made.
+
+**Gates (fresh):** Rust `cargo fmt --all`/`--check` pass, `cargo clippy --all-targets --offline -- -D warnings` EXIT=0, `cargo test --lib --offline --quiet -- --test-threads=1` EXIT=0 (207 passed). Frontend `bun run typecheck`, `bun run lint`, `bun run build` all EXIT=0 (14 static pages). Logs `/tmp/opencode/typecheck6.log`, `/tmp/opencode/lint6.log`, `/tmp/opencode/build6.log`.
+
+**Known issues:** `react-player` retained (live `/stream` route); Semgrep YAML ruleset failed during evaluation; no desktop compositor/player runtime test performed.
+
+**Open questions:** should Streamplay options include any additional third-party resolver beyond YouTube; should the replaced episode auto-retry download after a user pick (currently status resets to `not_started`).
+
+## Hallmark rebuild — Projection Booth (2026-11-29)
+
+**Done:** full UI/UX rebuild under the custom **Projection Booth** idea (cinema programme/ledger for a personal donghua archive). Picks block in `docs/design/hallmark-projection-booth.md`; Hallmark stamp on the first line of both `app/globals.css` and `app/cinema.css`.
+
+- New Tailwind v4 cinema layer in `app/cinema.css`: `@reference "tailwindcss"`, `@theme inline` colour/font tokens, OKLCH primitives in `:root` (with dark variants also tokenised), `@layer base` (overflow-x clip, body type, amber focus ring, heading wrapping), `@layer components` for `.cinema-root`, `.cinema-section`, `.cinema-head`, `.cinema-chapter`, `.cinema-title`, `.cinema-copy`, `.cinema-grid` (`minmax(0,1fr)`), `.cinema-marquee`, `.cinema-primary`, `.cinema-secondary`, `.cinema-ticket`, `.cinema-filmstrip`, `.cinema-rail-item`, `.cinema-program`, `.cinema-screen`, `.cinema-note`, `.pb-meta`, `.cinema-divider`, plus responsive blocks and `prefers-reduced-motion` fallbacks. No gradients, no `transition: all`, no animated width/height/top/left.
+- New shared structural components in `components/cinema/index.tsx`: `CinemaFrame`, `CinemaSection`, `CinemaMarquee`, `CinemaFilmstrip`, `CinemaRailItem`, `CinemaProgram`, `CinemaScreen`, `CinemaNote`, `CinemaDivider`.
+- Rebuilt shell and shared components: `app-shell.tsx` (16rem sidebar, 3.5rem header, capped `cinema-root` content), `sidebar.tsx` (projection-booth brand, chapter numbers 01–05), `top-bar.tsx` (cinema chrome, Cmd/Ctrl+K search with associated label, no decorative status dot), `page-header.tsx` (cinema-head, no eyebrow), `poster-card.tsx` (ticket card), `hero-spotlight.tsx` (marquee + filmstrip), `episode-row.tsx` (screening programme rows).
+- Home page rebuilt with `CinemaSection` chapters; shared common/feature components swept to `pb-meta` body-face labels, comma-separated meta (no middle dots), no uppercase/tracked labels, tokenised backgrounds.
+- Streamplay and replacements untouched, as requested. Rust code unchanged.
+
+**Gates (fresh):** frontend `bun run typecheck` EXIT=0, `bun run lint` EXIT=0, `bun run build` EXIT=0 (14 static pages). Rust gates were green before this UI-only rebuild and no Rust files changed. Hallmark `sloplint --genre editorial` on the rebuilt files: **0 FAIL**, 7 REFLEX (pure-white light-mode tokens, waived: neutral paper base is intentional and dark mode overrides), 1 WARN (`--pb-ink` label naming, waived).
+
+**Known issues:** shadcn primitives under `components/ui/*` were intentionally not hand-edited; `/stream` still uses `react-player` (player replacement deferred); no live screenshot/compositor review performed.

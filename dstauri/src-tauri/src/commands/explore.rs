@@ -22,7 +22,7 @@ use crate::sources::donghuastream::browse::{self, CatalogQuery};
 use crate::sources::dongsub;
 use crate::sources::lmanime;
 use crate::sources::luciferdonghua;
-use crate::sources::wowtpix;
+use crate::sources::wowtopix;
 use crate::state::AppState;
 
 use super::downloads::enqueue_episode;
@@ -97,7 +97,7 @@ fn source_infos(youtube_enabled: bool) -> Vec<SourceInfo> {
             note: "Catalog and downloads. No account needed.".to_string(),
         },
         SourceInfo {
-            key: wowtpix::SOURCE_KEY.to_string(),
+            key: wowtopix::SOURCE_KEY.to_string(),
             label: "WowtPix".to_string(),
             available: true,
             note: "Catalog and downloads. No account needed.".to_string(),
@@ -135,7 +135,7 @@ fn ensure_source(source: &str) -> Result<&str, AppError> {
         animecube_live::SOURCE_KEY,
         dongsub::SOURCE_KEY,
         lmanime::SOURCE_KEY,
-        wowtpix::SOURCE_KEY,
+        wowtopix::SOURCE_KEY,
         luciferdonghua::SOURCE_KEY,
         animexin::SOURCE_KEY,
     ];
@@ -156,22 +156,99 @@ pub(crate) async fn remote_series(
     minutes: u32,
     refresh: bool,
 ) -> Result<SourceSeries, AppError> {
-    if source.eq_ignore_ascii_case(animekhor::SOURCE_KEY) {
-        animekhor::series(id, minutes, refresh).await
+    let mut series = if source.eq_ignore_ascii_case(animekhor::SOURCE_KEY) {
+        animekhor::series(id, minutes, refresh).await?
     } else if source.eq_ignore_ascii_case(animecube_live::SOURCE_KEY) {
-        animecube_live::series(id, minutes, refresh).await
+        animecube_live::series(id, minutes, refresh).await?
     } else if source.eq_ignore_ascii_case(dongsub::SOURCE_KEY) {
-        dongsub::series(id, minutes, refresh).await
+        dongsub::series(id, minutes, refresh).await?
     } else if source.eq_ignore_ascii_case(lmanime::SOURCE_KEY) {
-        lmanime::series(id, minutes, refresh).await
-    } else if source.eq_ignore_ascii_case(wowtpix::SOURCE_KEY) {
-        wowtpix::series(id, minutes, refresh).await
+        lmanime::series(id, minutes, refresh).await?
+    } else if source.eq_ignore_ascii_case(wowtopix::SOURCE_KEY) {
+        wowtopix::series(id, minutes, refresh).await?
     } else if source.eq_ignore_ascii_case(luciferdonghua::SOURCE_KEY) {
-        luciferdonghua::series(id, minutes, refresh).await
+        luciferdonghua::series(id, minutes, refresh).await?
     } else if source.eq_ignore_ascii_case(animexin::SOURCE_KEY) {
-        animexin::series(id, minutes, refresh).await
+        animexin::series(id, minutes, refresh).await?
     } else {
-        browse::series(id, minutes, refresh).await
+        browse::series(id, minutes, refresh).await?
+    };
+    enrich_series(&mut series, source, minutes, refresh).await;
+    Ok(series)
+}
+
+/// Fill the metadata fields several scrapers leave empty and supply
+/// recommendations from the same source's catalog. This is deliberately
+/// best-effort: a broken catalog must never fail a series detail request.
+async fn enrich_series(series: &mut SourceSeries, source: &str, minutes: u32, refresh: bool) {
+    if series.episode_count == 0 {
+        series.episode_count = series.episodes.len();
+    }
+    for (field, pattern) in [
+        ("studio", r"(?i)\bstudio\s*[:]\s*([^\n,|]+)"),
+        ("network", r"(?i)\bnetwork\s*[:]\s*([^\n,|]+)"),
+        ("released", r"(?i)\breleased\s*[:]\s*([^\n,|]+)"),
+        ("duration", r"(?i)\bduration\s*[:]\s*([^\n,|]+)"),
+        ("season", r"(?i)\bseason\s*[:]\s*([^\n,|]+)"),
+    ] {
+        let current = match field {
+            "studio" => &series.studio,
+            "network" => &series.network,
+            "released" => &series.released,
+            "duration" => &series.duration,
+            _ => &series.season,
+        };
+        if !current.trim().is_empty() || series.description.is_empty() {
+            continue;
+        }
+        if let Ok(re) = regex::Regex::new(pattern)
+            && let Some(value) = re
+                .captures(&series.description)
+                .map(|caps| caps[1].trim().to_string())
+                .filter(|value| !value.is_empty())
+        {
+            match field {
+                "studio" => series.studio = value,
+                "network" => series.network = value,
+                "released" => series.released = value,
+                "duration" => series.duration = value,
+                _ => series.season = value,
+            }
+        }
+    }
+
+    if (series.thumbnail.trim().is_empty() || series.recommendations.is_empty())
+        && let Ok(page) = remote_catalog(
+            source,
+            &CatalogQuery {
+                search: String::new(),
+                genre: String::new(),
+                order: String::new(),
+                status: String::new(),
+                kind: String::new(),
+                page: 1,
+                limit: 24,
+            },
+            minutes,
+            refresh,
+        )
+        .await
+    {
+        if series.thumbnail.trim().is_empty()
+            && let Some(card) = page.cards.iter().find(|card| {
+                card.url == series.url || card.id == series.id || card.title == series.title
+            })
+        {
+            series.thumbnail = card.thumbnail.clone();
+        }
+        if series.recommendations.is_empty() {
+            series.recommendations = page
+                .cards
+                .into_iter()
+                .filter(|card| card.url != series.url && card.id != series.id)
+                .take(6)
+                .collect();
+        }
     }
 }
 
@@ -189,8 +266,8 @@ async fn remote_catalog(
         dongsub::catalog(query, minutes, refresh).await
     } else if source.eq_ignore_ascii_case(lmanime::SOURCE_KEY) {
         lmanime::catalog(query, minutes, refresh).await
-    } else if source.eq_ignore_ascii_case(wowtpix::SOURCE_KEY) {
-        wowtpix::catalog(query, minutes, refresh).await
+    } else if source.eq_ignore_ascii_case(wowtopix::SOURCE_KEY) {
+        wowtopix::catalog(query, minutes, refresh).await
     } else if source.eq_ignore_ascii_case(luciferdonghua::SOURCE_KEY) {
         luciferdonghua::catalog(query, minutes, refresh).await
     } else if source.eq_ignore_ascii_case(animexin::SOURCE_KEY) {
@@ -216,8 +293,8 @@ async fn remote_filters(
         dongsub::filters(minutes, refresh).await
     } else if source.eq_ignore_ascii_case(lmanime::SOURCE_KEY) {
         lmanime::filters(minutes, refresh).await
-    } else if source.eq_ignore_ascii_case(wowtpix::SOURCE_KEY) {
-        wowtpix::filters(minutes, refresh).await
+    } else if source.eq_ignore_ascii_case(wowtopix::SOURCE_KEY) {
+        wowtopix::filters(minutes, refresh).await
     } else if source.eq_ignore_ascii_case(luciferdonghua::SOURCE_KEY) {
         luciferdonghua::filters(minutes, refresh).await
     } else if source.eq_ignore_ascii_case(animexin::SOURCE_KEY) {
@@ -294,7 +371,11 @@ pub async fn explore_series(
 /// instead of creating one. `series_name` names (and therefore names the
 /// folder of) a new entry; empty falls back to the remote title.
 #[tauri::command]
+// Tauri commands naturally take AppHandle/State plus their IPC payload; this
+// import action has eight arguments by design.
+#[allow(clippy::too_many_arguments)]
 pub async fn import_source_series(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     source: String,
     id: String,
@@ -350,6 +431,9 @@ pub async fn import_source_series(
             };
             // `create_series` also creates (or reuses) the per-series folder.
             let created = queries::create_series(pool, name, None, &remote.description).await?;
+            let folder = std::path::PathBuf::from(&created.save_dir);
+            crate::allow_asset_dirs(&app, std::slice::from_ref(&folder));
+            state.add_download_root(folder);
             // Cache the source poster so a new entry has artwork offline.
             // Artwork is best-effort: a broken image must not fail the import.
             if let Err(error) = super::library::fetch_remote_banner(
@@ -469,7 +553,7 @@ mod tests {
         assert!(ensure_source(animecube_live::SOURCE_KEY).is_ok());
         assert!(ensure_source(dongsub::SOURCE_KEY).is_ok());
         assert!(ensure_source(lmanime::SOURCE_KEY).is_ok());
-        assert!(ensure_source(wowtpix::SOURCE_KEY).is_ok());
+        assert!(ensure_source(wowtopix::SOURCE_KEY).is_ok());
         assert!(ensure_source(luciferdonghua::SOURCE_KEY).is_ok());
         assert!(ensure_source(animexin::SOURCE_KEY).is_ok());
     }

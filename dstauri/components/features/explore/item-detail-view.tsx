@@ -118,7 +118,7 @@ export function ItemDetailView({
       <section className="space-y-3">
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="font-heading text-lg font-semibold text-foreground">Episodes</h2>
-          <span className="telemetry text-[0.6rem] text-muted-foreground">
+          <span className="pb-meta text-[0.6rem] text-muted-foreground">
             {series.episodes.length} available
           </span>
         </div>

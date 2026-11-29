@@ -94,7 +94,7 @@ export function FilterBar({
             "shrink-0 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors",
             filters.genre === ""
               ? "bg-secondary text-on-secondary font-semibold"
-              : "bg-surface-container text-on-surface-variant hover:bg-surface-container-high",
+              : "bg-surface-low text-on-surface-variant hover:bg-surface-high",
           )}
         >
           All Genres
@@ -111,7 +111,7 @@ export function FilterBar({
               "shrink-0 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors capitalize",
               filters.genre === g.slug
                 ? "bg-secondary text-on-secondary font-semibold"
-                : "bg-surface-container text-on-surface-variant hover:bg-surface-container-high",
+                : "bg-surface-low text-on-surface-variant hover:bg-surface-high",
             )}
           >
             {g.label}

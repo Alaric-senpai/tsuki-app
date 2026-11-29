@@ -46,7 +46,7 @@ export function MiniPlayer() {
   return (
     <div
       data-player-surface
-      className="fixed bottom-20 right-5 z-50 w-80 overflow-hidden rounded-xl border border-outline-variant/40 bg-surface-container-lowest shadow-xl"
+      className="fixed bottom-20 right-5 z-50 w-80 overflow-hidden rounded-xl border border-outline-variant/40 bg-surface-lowest shadow-xl"
       role="region"
       aria-label="Mini player"
     >

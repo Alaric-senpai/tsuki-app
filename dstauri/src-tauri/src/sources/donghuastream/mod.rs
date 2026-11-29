@@ -78,15 +78,16 @@ fn strip_comments(html: &str) -> String {
 }
 
 /// Read one attribute value from a single tag, unescaped and trimmed.
+/// Sites mix `attr="value"` and `attr='value'`; both forms must be recognised.
 fn attribute(tag: &str, name: &str) -> Option<String> {
-    let pattern = format!(r#"(?i){}\s*=\s*"([^"]*)""#, regex::escape(name));
+    let pattern = format!(
+        r#"(?i){}\s*=\s*(?:"([^"]*)"|'([^']*)')"#,
+        regex::escape(name)
+    );
     let regex = Regex::new(&pattern).ok()?;
     let captures = regex.captures(tag)?;
-    Some(
-        decode_entities(captures.get(1)?.as_str())
-            .trim()
-            .to_string(),
-    )
+    let value = captures.get(1).or_else(|| captures.get(2))?.as_str();
+    Some(decode_entities(value).trim().to_string())
 }
 
 /// Decode the handful of HTML entities the site actually emits.
@@ -225,7 +226,9 @@ pub fn players(html: &str) -> Vec<String> {
 }
 
 /// Choose the best playable URL: Dailymotion first, then a direct media file,
-/// then whatever the page embedded first.
+/// then a known-playable embed. Streamplay is ignored when the page offers any
+/// other player; the alternative resolver handles pages where it is the only
+/// player (see `sources/streamplay.rs`).
 pub fn pick_direct(players: &[String]) -> Option<String> {
     for player in players {
         if let Some(direct) = dailymotion_direct(player) {
@@ -240,6 +243,13 @@ pub fn pick_direct(players: &[String]) -> Option<String> {
             return Some(player.clone());
         }
     }
+    for player in players {
+        if !super::streamplay::is_streamplay_media(player) {
+            return Some(player.clone());
+        }
+    }
+    // Only Streamplay embeds remain; keep one so `resolve_for_download` can
+    // trigger the alternative-link resolver with the episode title in hand.
     players.first().cloned()
 }
 
@@ -396,6 +406,35 @@ mod tests {
         )
         .expect("the HLS page resolves");
         assert!(hls.is_hls);
+    }
+
+    #[test]
+    fn single_quoted_player_attributes_are_recognised() {
+        let players = players(
+            r#"<iframe src='about:blank' data-litespeed-src='https://geo.dailymotion.com/player/x.html?video=x8abc12'></iframe>"#,
+        );
+        assert_eq!(
+            players,
+            vec!["https://geo.dailymotion.com/player/x.html?video=x8abc12"]
+        );
+    }
+
+    #[test]
+    fn streamplay_is_skipped_when_another_player_exists() {
+        let players = vec![
+            "//play.streamplay.co.in/embed/c095b606-6da2-4772-8fff-83409809148a".to_string(),
+            "https://cdn.example/episode.mp4".to_string(),
+        ];
+        assert_eq!(
+            pick_direct(&players),
+            Some("https://cdn.example/episode.mp4".to_string())
+        );
+        // With no alternative, one Streamplay URL is retained so the resolver
+        // can look for a replacement using the episode title.
+        assert!(
+            pick_direct(&players[..1])
+                .is_some_and(|url| super::super::streamplay::is_streamplay_media(&url))
+        );
     }
 
     #[test]

@@ -378,12 +378,8 @@ pub fn series_url(raw: &str) -> Option<String> {
 
 pub fn parse_filters(html: &str) -> CatalogFilters {
     let Some(link) = re(r#"(?is)<a\s+href="[^"]*/genres/([^/"']+)/"[^>]*>(.*?)</a>"#) else {
-        return CatalogFilters {
-            genres: Vec::new(),
-            orders: Vec::new(),
-            statuses: Vec::new(),
-            kinds: Vec::new(),
-        };
+        log::error!("lmanime genre filter regex failed to compile; filters are unavailable");
+        return CatalogFilters::default();
     };
     let mut genres = Vec::new();
     for caps in link.captures_iter(html) {

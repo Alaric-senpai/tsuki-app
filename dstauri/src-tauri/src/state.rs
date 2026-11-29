@@ -16,6 +16,10 @@ pub struct AppState {
     db: Db,
     data_dir: PathBuf,
     downloads: DownloadManager,
+    /// Absolute directories the app is allowed to read media from and hand
+    /// to an external player. Kept in memory so command handlers can validate
+    /// paths without blocking on a database query.
+    download_roots: Mutex<Vec<PathBuf>>,
 }
 
 impl AppState {
@@ -25,6 +29,7 @@ impl AppState {
         db: Db,
         data_dir: PathBuf,
         downloads: DownloadManager,
+        download_roots: Vec<PathBuf>,
     ) -> Self {
         Self {
             config_store,
@@ -32,7 +37,38 @@ impl AppState {
             db,
             data_dir,
             downloads,
+            download_roots: Mutex::new(download_roots),
         }
+    }
+
+    /// Register a folder created after startup so its files become playable.
+    pub fn add_download_root(&self, dir: PathBuf) {
+        let Ok(mut roots) = self.download_roots.lock() else {
+            log::error!("download-root lock is poisoned; refusing to add a folder");
+            return;
+        };
+        if !roots.contains(&dir) {
+            roots.push(dir);
+        }
+    }
+
+    /// True only when `path` is an existing file inside a known download root.
+    /// Both sides are canonicalised, so a symlink cannot escape the root.
+    pub fn is_allowed_download_path(&self, path: &Path) -> bool {
+        let Ok(candidate) = std::fs::canonicalize(path) else {
+            return false;
+        };
+        if !candidate.is_file() {
+            return false;
+        }
+        let Ok(roots) = self.download_roots.lock() else {
+            return false;
+        };
+        roots.iter().any(|root| {
+            std::fs::canonicalize(root)
+                .map(|root| candidate.starts_with(root))
+                .unwrap_or(false)
+        })
     }
 
     pub fn config_store(&self) -> &ConfigStore {

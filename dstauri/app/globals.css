@@ -1,27 +1,21 @@
+/* Hallmark v2.0.0 · theme: custom · idea: "Projection Booth" · vibe: "cinema programme, warm bone light, amber projection, smooth reel motion" · paper: charcoal ink · accent: projection amber */
+/* critique: the previous pass only recoloured tokens; this rebuild makes the app a screening programme with marquee, filmstrip and schedule structures. */
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
 
-/* ==========================================================================
-   Tsuki — design tokens
-   Extracted from the Stitch project "Donghua Streaming Hub" (design system
-   asset 08fbfcc7b72c4c30a327af397a47387d). Dark-first, cinematic command
-   terminal: obsidian surfaces, emerald primary, sky secondary, amber
-   tertiary, rose error, dense telemetry type.
-
-   Never hardcode these values in components — always use the generated
-   Tailwind utilities (bg-surface, text-mint, shadow-glow-sky, …).
-   ========================================================================== */
-
+/*
+ * Tsuki design system — "local-first cinematic editorial".
+ * See design.md. Primitive values live only in :root / .dark; every other
+ * rule uses a semantic token. No component should contain a raw hex value.
+ */
 @theme inline {
-  /* ---- type families -------------------------------------------------- */
   --font-sans: var(--font-geist-sans);
   --font-heading: var(--font-jakarta);
   --font-mono: var(--font-jetbrains);
 
-  /* ---- shadcn semantic colors ----------------------------------------- */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -55,7 +49,6 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
-  /* ---- Tsuki surfaces & accents --------------------------------------- */
   --color-surface-dim: var(--surface-dim);
   --color-surface-lowest: var(--surface-lowest);
   --color-surface-low: var(--surface-low);
@@ -73,28 +66,27 @@
   --color-rose: var(--rose);
   --color-telemetry: var(--telemetry);
 
-  /* ---- type scale (Stitch tokens) ------------------------------------- */
   --text-hero: 2.75rem;
-  --text-hero--line-height: 3.25rem;
-  --text-hero--letter-spacing: -0.03em;
-  --text-hero--font-weight: 800;
+  --text-hero--line-height: 3.1rem;
+  --text-hero--letter-spacing: -0.035em;
+  --text-hero--font-weight: 700;
   --text-headline-lg: 2rem;
-  --text-headline-lg--line-height: 2.5rem;
-  --text-headline-lg--letter-spacing: -0.02em;
-  --text-headline-lg--font-weight: 700;
+  --text-headline-lg--line-height: 2.4rem;
+  --text-headline-lg--letter-spacing: -0.025em;
+  --text-headline-lg--font-weight: 650;
   --text-headline-md: 1.375rem;
-  --text-headline-md--line-height: 1.875rem;
-  --text-headline-md--letter-spacing: -0.01em;
+  --text-headline-md--line-height: 1.8rem;
+  --text-headline-md--letter-spacing: -0.015em;
   --text-headline-md--font-weight: 600;
   --text-headline-sm: 1.125rem;
   --text-headline-sm--line-height: 1.5rem;
   --text-headline-sm--font-weight: 600;
   --text-body-lg: 1rem;
-  --text-body-lg--line-height: 1.5rem;
+  --text-body-lg--line-height: 1.55rem;
   --text-body-md: 0.875rem;
-  --text-body-md--line-height: 1.375rem;
+  --text-body-md--line-height: 1.4rem;
   --text-body-sm: 0.75rem;
-  --text-body-sm--line-height: 1.125rem;
+  --text-body-sm--line-height: 1.15rem;
   --text-metric: 1.25rem;
   --text-metric--line-height: 1.5rem;
   --text-metric--letter-spacing: -0.01em;
@@ -104,144 +96,182 @@
   --text-code--font-weight: 500;
   --text-micro: 0.6875rem;
   --text-micro--line-height: 1rem;
-  --text-micro--letter-spacing: 0.04em;
+  --text-micro--letter-spacing: 0.06em;
   --text-micro--font-weight: 500;
 
-  /* ---- radii (Stitch: sm 4 · DEFAULT 8 · md 12 · lg 16 · xl 24) -------- */
   --radius-sm: 0.25rem;
-  --radius-md: 0.5rem;
-  --radius-lg: 1rem;
-  --radius-xl: 1.5rem;
-  --radius-2xl: 2rem;
-  --radius-3xl: 2.5rem;
-  --radius-4xl: 3rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 1.125rem;
+  --radius-xl: 1.75rem;
+  --radius-2xl: 1.75rem;
+  --radius-3xl: 1.75rem;
+  --radius-4xl: 1.75rem;
 
-  /* ---- elevation ------------------------------------------------------- */
-  --shadow-l2: 0 1px 0 0 rgb(255 255 255 / 0.03),
-    0 12px 32px -12px rgb(0 0 0 / 0.55);
-  --shadow-glow-sky: 0 0 20px rgb(56 189 248 / 0.15);
-  --shadow-glow-emerald: 0 0 20px rgb(78 222 163 / 0.15);
+  --shadow-l2: 0 1px 0 0 rgb(255 255 255 / 0.04), 0 14px 30px -16px rgb(0 0 0 / 0.65);
 }
 
-/* ---- light fallback (Tsuki is designed dark-first) --------------------- */
 :root {
-  --radius: 1rem;
+  --radius: 0.625rem;
 
-  --background: #f4f6f8;
-  --foreground: #10171c;
+  --background: #f6f5f2;
+  --foreground: #1a1624;
   --card: #ffffff;
-  --card-foreground: #10171c;
+  --card-foreground: #1a1624;
   --popover: #ffffff;
-  --popover-foreground: #10171c;
-  --primary: #0f9f74;
+  --popover-foreground: #1a1624;
+  --primary: #5b21b6;
   --primary-foreground: #ffffff;
-  --secondary: #e6ebf0;
-  --secondary-foreground: #1c2734;
-  --muted: #eef2f5;
-  --muted-foreground: #5b6b7a;
-  --accent: #e2f4ec;
-  --accent-foreground: #0b3b2b;
-  --destructive: #b4234a;
+  --secondary: #edebe5;
+  --secondary-foreground: #1a1624;
+  --muted: #f0efea;
+  --muted-foreground: #625c6b;
+  --accent: #ede7ff;
+  --accent-foreground: #5b21b6;
+  --destructive: #b4232a;
   --destructive-foreground: #ffffff;
-  --border: rgb(16 23 28 / 0.12);
-  --input: rgb(16 23 28 / 0.18);
-  --ring: #0284c7;
-
-  --chart-1: #0f9f74;
-  --chart-2: #0284c7;
-  --chart-3: #d99a06;
-  --chart-4: #c2496a;
-  --chart-5: #6d5bd0;
-
+  --border: rgb(26 22 36 / 0.12);
+  --input: rgb(26 22 36 / 0.16);
+  --ring: #7c3aed;
+  --chart-1: #7c3aed;
+  --chart-2: #1d4ed8;
+  --chart-3: #b45309;
+  --chart-4: #b4232a;
+  --chart-5: #4338ca;
   --sidebar: #ffffff;
-  --sidebar-foreground: #10171c;
-  --sidebar-primary: #0f9f74;
+  --sidebar-foreground: #1a1624;
+  --sidebar-primary: #5b21b6;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #eef2f5;
-  --sidebar-accent-foreground: #10171c;
-  --sidebar-border: rgb(16 23 28 / 0.1);
-  --sidebar-ring: #0284c7;
+  --sidebar-accent: #f0efea;
+  --sidebar-accent-foreground: #1a1624;
+  --sidebar-border: rgb(26 22 36 / 0.1);
+  --sidebar-ring: #7c3aed;
 
-  --surface-dim: #e9edf1;
-  --surface-lowest: #ffffff;
-  --surface-low: #f7f9fb;
-  --surface: #f4f6f8;
-  --surface-high: #e9edf1;
-  --surface-highest: #dde3e9;
+  --surface-dim: #e9e7e1;
+  --surface-lowest: #fbfaf8;
+  --surface-low: #f0efea;
+  --surface: #f6f5f2;
+  --surface-high: #e9e7e1;
+  --surface-highest: #dedbd4;
   --surface-bright: #ffffff;
-  --on-surface-variant: #5b6b7a;
-  --outline: #7b8a99;
-  --outline-variant: rgb(16 23 28 / 0.14);
-  --mint: #0f9f74;
-  --emerald: #0b8a63;
-  --sky: #0284c7;
-  --amber: #b07d05;
-  --rose: #b4234a;
-  --telemetry: #5b6b7a;
-}
+  --on-surface-variant: #625c6b;
+  --outline: #8b8592;
+  --outline-variant: rgb(26 22 36 / 0.12);
+  --mint: #0e7490;
+  --emerald: #047857;
+  --sky: #1d4ed8;
+  --amber: #b45309;
+  --rose: #b4232a;
+  --telemetry: #625c6b;
+    --dark-background: #0b0e14;
+    --dark-foreground: #edebf6;
+    --dark-card: #151b27;
+    --dark-card-foreground: #edebf6;
+    --dark-popover: #111621;
+    --dark-popover-foreground: #edebf6;
+    --dark-primary: #7c3aed;
+    --dark-primary-foreground: #ffffff;
+    --dark-secondary: #1b2230;
+    --dark-secondary-foreground: #edebf6;
+    --dark-muted: #121822;
+    --dark-muted-foreground: #9aa0b4;
+    --dark-accent: #241b3d;
+    --dark-accent-foreground: #e9e1ff;
+    --dark-destructive: #e5484d;
+    --dark-destructive-foreground: #ffffff;
+    --dark-border: rgb(237 235 246 / 0.1);
+    --dark-input: rgb(237 235 246 / 0.14);
+    --dark-ring: #a78bfa;
+    --dark-chart-1: #a78bfa;
+    --dark-chart-2: #4cc9f0;
+    --dark-chart-3: #f2b870;
+    --dark-chart-4: #e5484d;
+    --dark-chart-5: #8ab4f8;
+    --dark-sidebar: #0e131c;
+    --dark-sidebar-foreground: #edebf6;
+    --dark-sidebar-primary: #7c3aed;
+    --dark-sidebar-primary-foreground: #ffffff;
+    --dark-sidebar-accent: #1b2230;
+    --dark-sidebar-accent-foreground: #edebf6;
+    --dark-sidebar-border: rgb(237 235 246 / 0.1);
+    --dark-sidebar-ring: #a78bfa;
+    --dark-surface-dim: #0a0d12;
+    --dark-surface-lowest: #07090d;
+    --dark-surface-low: #10151f;
+    --dark-surface: #121824;
+    --dark-surface-high: #1a2130;
+    --dark-surface-highest: #232b3c;
+    --dark-surface-bright: #2c3548;
+    --dark-on-surface-variant: #9aa0b4;
+    --dark-outline: #48506a;
+    --dark-outline-variant: rgb(237 235 246 / 0.08);
+    --dark-mint: #4cc9f0;
+    --dark-emerald: #6ee7b7;
+    --dark-sky: #8ab4f8;
+    --dark-amber: #f2b870;
+    --dark-rose: #e5484d;
+    --dark-telemetry: #9aa0b4;
+  }
 
-/* ---- Tsuki dark palette (canonical) ----------------------------------- */
 .dark {
-  --background: #0d1419;
-  --foreground: #dce3ea;
-  --card: #1c2734;
-  --card-foreground: #dce3ea;
-  --popover: #151c22;
-  --popover-foreground: #dce3ea;
-  --primary: #4edea3;
-  --primary-foreground: #0f0f0f;
-  --secondary: #1c2734;
-  --secondary-foreground: #cbd5e1;
-  --muted: #151c22;
-  --muted-foreground: #94a3b8;
-  --accent: #2a3645;
-  --accent-foreground: #dce3ea;
-  --destructive: #f4a5b8;
-  --destructive-foreground: #1a0d10;
-  --border: rgb(61 79 99 / 0.4);
-  --input: rgb(61 79 99 / 0.55);
-  --ring: #38bdf8;
+  --background: var(--dark-background);
+  --foreground: var(--dark-foreground);
+  --card: var(--dark-card);
+  --card-foreground: var(--dark-card-foreground);
+  --popover: var(--dark-popover);
+  --popover-foreground: var(--dark-popover-foreground);
+  --primary: var(--dark-primary);
+  --primary-foreground: var(--dark-primary-foreground);
+  --secondary: var(--dark-secondary);
+  --secondary-foreground: var(--dark-secondary-foreground);
+  --muted: var(--dark-muted);
+  --muted-foreground: var(--dark-muted-foreground);
+  --accent: var(--dark-accent);
+  --accent-foreground: var(--dark-accent-foreground);
+  --destructive: var(--dark-destructive);
+  --destructive-foreground: var(--dark-destructive-foreground);
+  --border: var(--dark-border);
+  --input: var(--dark-input);
+  --ring: var(--dark-ring);
+  --chart-1: var(--dark-chart-1);
+  --chart-2: var(--dark-chart-2);
+  --chart-3: var(--dark-chart-3);
+  --chart-4: var(--dark-chart-4);
+  --chart-5: var(--dark-chart-5);
+  --sidebar: var(--dark-sidebar);
+  --sidebar-foreground: var(--dark-sidebar-foreground);
+  --sidebar-primary: var(--dark-sidebar-primary);
+  --sidebar-primary-foreground: var(--dark-sidebar-primary-foreground);
+  --sidebar-accent: var(--dark-sidebar-accent);
+  --sidebar-accent-foreground: var(--dark-sidebar-accent-foreground);
+  --sidebar-border: var(--dark-sidebar-border);
+  --sidebar-ring: var(--dark-sidebar-ring);
 
-  --chart-1: #4edea3;
-  --chart-2: #38bdf8;
-  --chart-3: #fbbf24;
-  --chart-4: #f4a5b8;
-  --chart-5: #7bd0ff;
-
-  --sidebar: #10171c;
-  --sidebar-foreground: #dce3ea;
-  --sidebar-primary: #4edea3;
-  --sidebar-primary-foreground: #0f0f0f;
-  --sidebar-accent: #2a3645;
-  --sidebar-accent-foreground: #dce3ea;
-  --sidebar-border: rgb(61 79 99 / 0.4);
-  --sidebar-ring: #38bdf8;
-
-  --surface-dim: #0d1419;
-  --surface-lowest: #080f14;
-  --surface-low: #151c22;
-  --surface: #192026;
-  --surface-high: #242b30;
-  --surface-highest: #2f363b;
-  --surface-bright: #333a40;
-  --on-surface-variant: #bbcac0;
-  --outline: #86948a;
-  --outline-variant: #3c4a42;
-  --mint: #6ffbbe;
-  --emerald: #4edea3;
-  --sky: #38bdf8;
-  --amber: #fbbf24;
-  --rose: #f4a5b8;
-  --telemetry: #94a3b8;
+  --surface-dim: var(--dark-surface-dim);
+  --surface-lowest: var(--dark-surface-lowest);
+  --surface-low: var(--dark-surface-low);
+  --surface: var(--dark-surface);
+  --surface-high: var(--dark-surface-high);
+  --surface-highest: var(--dark-surface-highest);
+  --surface-bright: var(--dark-surface-bright);
+  --on-surface-variant: var(--dark-on-surface-variant);
+  --outline: var(--dark-outline);
+  --outline-variant: var(--dark-outline-variant);
+  --mint: var(--dark-mint);
+  --emerald: var(--dark-emerald);
+  --sky: var(--dark-sky);
+  --amber: var(--dark-amber);
+  --rose: var(--dark-rose);
+  --telemetry: var(--dark-telemetry);
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    border-color: var(--border);
+    outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
   }
 
   html {
-    @apply font-sans;
+    font-family: var(--font-sans);
     color-scheme: light;
   }
 
@@ -255,7 +285,10 @@
   }
 
   body {
-    @apply bg-background text-foreground antialiased;
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
     overflow: hidden;
     user-select: none;
   }
@@ -276,54 +309,52 @@
   }
 
   ::selection {
-    background: rgb(56 189 248 / 0.25);
+    background: color-mix(in oklab, var(--primary) 32%, transparent);
   }
 
   ::-webkit-scrollbar {
     width: 10px;
     height: 10px;
   }
+
   ::-webkit-scrollbar-track {
     background: transparent;
   }
+
   ::-webkit-scrollbar-thumb {
-    background: #2f363b;
+    background: var(--surface-highest);
     border: 2px solid transparent;
     border-radius: 9999px;
     background-clip: content-box;
   }
+
   ::-webkit-scrollbar-thumb:hover {
-    background: #3d4f63;
+    background: var(--outline);
     border: 2px solid transparent;
     background-clip: content-box;
   }
 
   :focus-visible {
-    outline: 2px solid rgb(56 189 248 / 0.6);
+    outline: 2px solid color-mix(in oklab, var(--ring) 70%, transparent);
     outline-offset: 2px;
   }
 }
 
-/* ---- Tsuki utilities --------------------------------------------------- */
-
-/* Frosted overlay for modals and the floating player dock. */
+/* Flat compatibility utilities. No blur, no neon glow: depth comes from
+ * surfaces, hairlines and spacing (see design.md). */
 @utility glass {
-  background-color: rgb(16 23 28 / 0.85);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background-color: var(--surface-low);
 }
 
-/* Hairline border used on cards and panels. */
 @utility hairline {
-  border: 1px solid rgb(61 79 99 / 0.4);
+  border: 1px solid var(--border);
 }
 
-/* Uppercase telemetry label — JetBrains Mono, micro size. */
 @utility telemetry {
   font-family: var(--font-mono);
   font-size: 0.6875rem;
   line-height: 1rem;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
   font-weight: 500;
   text-transform: uppercase;
 }

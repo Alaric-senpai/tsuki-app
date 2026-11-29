@@ -431,12 +431,8 @@ pub fn catalog_url(query: &CatalogQuery) -> String {
 /// Read the site's filter form: `genre[]`, `status`, `type` and `order`.
 pub fn parse_filters(html: &str) -> CatalogFilters {
     let Some(input) = rx(r#"(?is)<input\b([^>]*)>\s*<label\b[^>]*>(.*?)</label>"#) else {
-        return CatalogFilters {
-            genres: Vec::new(),
-            orders: Vec::new(),
-            statuses: Vec::new(),
-            kinds: Vec::new(),
-        };
+        log::error!("animexin filter regex failed to compile; filters are unavailable");
+        return CatalogFilters::default();
     };
     let mut genres = Vec::new();
     let mut orders = Vec::new();

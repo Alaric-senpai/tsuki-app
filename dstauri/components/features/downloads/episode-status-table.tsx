@@ -58,7 +58,7 @@ export function EpisodeStatusTable({
               <p className="truncate text-sm font-medium text-foreground">
                 {episodeHeading(info.row.original)}
               </p>
-              <p className="telemetry truncate text-[0.55rem] text-muted-foreground">
+              <p className="pb-meta truncate text-[0.55rem] text-muted-foreground">
                 {info.row.original.videoId}
               </p>
             </div>

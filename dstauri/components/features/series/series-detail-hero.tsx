@@ -38,7 +38,7 @@ export function SeriesDetailHero({
 
   return (
     <section className="space-y-4">
-      <div className="relative overflow-hidden rounded-2xl border border-border/60 bg-surface-low">
+      <div className="relative overflow-hidden rounded-xl border border-border/60 bg-surface-low">
         {backdrop ? (
           <div
             aria-hidden
@@ -48,7 +48,7 @@ export function SeriesDetailHero({
         ) : null}
         <div
           aria-hidden
-          className="absolute inset-0 bg-gradient-to-r from-surface-low via-surface-low/90 to-surface-low/40"
+          className="absolute inset-0 bg-surface-low/85"
         />
         <div className="relative flex flex-col gap-6 p-6 lg:flex-row lg:items-end lg:p-8">
           <PosterCard
@@ -72,17 +72,17 @@ export function SeriesDetailHero({
               />
               <Badge variant="outline">{completion}% archived</Badge>
               {series.bannerSource ? (
-                <Badge variant="outline">Artwork · {series.bannerSource}</Badge>
+                <Badge variant="outline">Artwork, {series.bannerSource}</Badge>
               ) : null}
             </div>
 
             <div className="space-y-1">
-              <p className="telemetry text-[0.55rem] text-muted-foreground">Dossier</p>
+              <p className="pb-meta text-[0.55rem] text-muted-foreground">Dossier</p>
               <h2 className="font-heading text-headline-lg text-foreground">
                 {series.name}
               </h2>
               <p className="text-body-md text-muted-foreground">
-                Native key · <span className="font-mono">{series.key || "unassigned"}</span>
+                Native key, <span className="font-mono">{series.key || "unassigned"}</span>
               </p>
             </div>
 
@@ -90,11 +90,11 @@ export function SeriesDetailHero({
               <Badge variant="secondary">{series.totalEpisodes} episodes</Badge>
               <Badge variant="secondary">{series.downloadedEpisodes} saved</Badge>
               <Badge variant="secondary">{series.queuedEpisodes} queued</Badge>
-              <Badge variant="secondary">MP4 · MKV · SRT</Badge>
+              <Badge variant="secondary">MP4, MKV, SRT</Badge>
             </div>
 
-            <div className="rounded-xl border border-border/60 bg-surface-lowest/70 p-4">
-              <p className="telemetry text-[0.55rem] text-muted-foreground">Synopsis</p>
+            <div className="rounded-lg border border-border/60 bg-surface-lowest/70 p-4">
+              <p className="pb-meta text-[0.55rem] text-muted-foreground">Synopsis</p>
               <p className="mt-1.5 max-w-3xl text-body-md leading-relaxed text-foreground">
                 {series.description || "No synopsis has been stored for this series yet."}
               </p>
@@ -136,12 +136,12 @@ export function SeriesDetailHero({
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-border/60 bg-surface-low px-4 py-3 text-xs text-muted-foreground">
         <span className="inline-flex min-w-0 items-center gap-2">
           <HardDriveIcon className="size-3.5 shrink-0 text-primary" />
-          <span className="telemetry shrink-0">Save folder</span>
+          <span className="pb-meta shrink-0">Save folder</span>
           <span className="truncate font-mono text-foreground">{series.saveDir || "—"}</span>
         </span>
         <span className="inline-flex min-w-0 items-center gap-2">
           <Layers3Icon className="size-3.5 shrink-0 text-primary" />
-          <span className="telemetry shrink-0">Mirror</span>
+          <span className="pb-meta shrink-0">Mirror</span>
           <span className="truncate font-mono text-foreground">
             {series.bannerSource || "Local catalog"}
           </span>

@@ -1,65 +1,35 @@
 "use client"
 
 import Link from "next/link"
-import { ArrowRightIcon, CompassIcon, PlayIcon, SparklesIcon } from "lucide-react"
 
 import { ErrorPanel } from "@/components/common/data-state"
+import {
+  CinemaDivider,
+  CinemaFilmstrip,
+  CinemaMarquee,
+  CinemaRailItem,
+} from "@/components/cinema"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { AsyncResource } from "@/hooks/use-async-resource"
 import type { EpisodeWithSeries, SeriesSummary } from "@/lib/ipc/library"
-import { backgroundImageUrl, cn } from "@/lib/utils"
 
 function timestamp(episode: EpisodeWithSeries): number {
-  const value = episode.downloadedAt ?? episode.createdAt
-  const parsed = Date.parse(value)
+  const parsed = Date.parse(episode.downloadedAt ?? episode.createdAt)
   return Number.isNaN(parsed) ? 0 : parsed
 }
 
-function HeroBackground({ imageUrl }: { imageUrl: string | null }) {
-  const image = backgroundImageUrl(imageUrl)
+function SpotlightSkeleton() {
   return (
-    <>
-      {image ? (
-        <div
-          aria-hidden
-          className="absolute inset-0 bg-cover bg-center opacity-70 transition-transform duration-700 hover:scale-[1.02]"
-          style={{ backgroundImage: image }}
-        />
-      ) : null}
-      <div
-        aria-hidden
-        className="absolute inset-0 bg-gradient-to-r from-surface-lowest via-surface-lowest/85 to-surface-lowest/20"
-      />
-      <div
-        aria-hidden
-        className="absolute inset-0 bg-gradient-to-t from-surface-lowest via-transparent to-surface-lowest/60"
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -right-24 -top-40 size-[28rem] rounded-full bg-[radial-gradient(circle,var(--emerald),transparent_68%)] opacity-10 blur-3xl"
-      />
-    </>
-  )
-}
-
-function HeroSkeleton() {
-  return (
-    <section
-      className="relative min-h-[22rem] overflow-hidden rounded-2xl border border-border/60 bg-surface-low p-8 lg:p-12"
-      aria-busy="true"
-      aria-label="Loading spotlight"
-    >
-      <div className="relative max-w-2xl space-y-5">
-        <Skeleton className="h-5 w-40 rounded-full" />
-        <Skeleton className="h-12 w-4/5 rounded-lg" />
-        <Skeleton className="h-3 w-2/3 rounded" />
-        <Skeleton className="h-3 w-1/2 rounded" />
-        <div className="flex gap-3 pt-2">
-          <Skeleton className="h-10 w-32 rounded-lg" />
-          <Skeleton className="h-10 w-36 rounded-lg" />
-        </div>
+    <section className="cinema-screen min-h-[22rem]" aria-busy="true">
+      <Skeleton className="h-6 w-36" />
+      <Skeleton className="mt-6 h-14 w-4/5" />
+      <Skeleton className="mt-4 h-4 w-2/3" />
+      <Skeleton className="mt-2 h-4 w-1/2" />
+      <div className="mt-8 flex gap-3">
+        <Skeleton className="h-11 w-32" />
+        <Skeleton className="h-11 w-36" />
       </div>
     </section>
   )
@@ -72,105 +42,101 @@ export function HeroSpotlight({
   recent: AsyncResource<EpisodeWithSeries[]>
   series: AsyncResource<SeriesSummary[]>
 }) {
-  if (recent.error || series.error) {
+  if (recent.error) {
     return (
       <ErrorPanel
-        error={(recent.error ?? series.error) as NonNullable<typeof recent.error>}
-        title="Spotlight could not be loaded"
+        title="The screening list could not be loaded"
+        error={recent.error}
         onRetry={() => {
-          if (recent.error) {
-            recent.refresh()
-          }
-          if (series.error) {
-            series.refresh()
-          }
+          recent.refresh()
+          series.refresh()
         }}
       />
     )
   }
 
   if (recent.loading || series.loading) {
-    return <HeroSkeleton />
+    return <SpotlightSkeleton />
   }
 
   const episode = [...recent.data].sort((a, b) => timestamp(b) - timestamp(a))[0]
-  const match = episode
-    ? series.data.find((item) => item.id === episode.seriesId)
-    : undefined
-  const fallbackSeries = series.data.find((item) => item.bannerUrl) ?? series.data[0]
-  const title = episode?.title || match?.name || fallbackSeries?.name
+  const match = series.data.find((item) => item.id === episode?.seriesId)
+  const fallback = series.data.find((item) => item.bannerUrl) ?? series.data[0]
+  const title = episode?.title ?? match?.name ?? fallback?.name ?? "Your archive"
   const description =
-    match?.description ||
-    fallbackSeries?.description ||
-    "Your library, downloads and streaming sources orbit together in one cinematic hub."
-  const bannerUrl = match?.bannerUrl ?? fallbackSeries?.bannerUrl ?? null
-  const watchHref = episode ? `/watch?episodeId=${episode.id}` : "/watch"
-  const detailHref = match || fallbackSeries
-    ? `/series?id=${(match ?? fallbackSeries)?.id}`
-    : "/explore"
+    match?.description ??
+    fallback?.description ??
+    "A private screening room for the series you keep close. Start where you left off, or explore the catalogue."
+  const poster = match?.bannerUrl ?? fallback?.bannerUrl ?? "/placeholder-thumbail.jpeg"
+  const watchHref = episode ? `/watch?episodeId=${episode.id}` : "/library"
+  const detailHref = match ? `/series?id=${match.id}` : "/explore"
+  const rail = recent.data.slice(0, 6)
 
   return (
-    <section className="relative min-h-[22rem] overflow-hidden rounded-2xl border border-border/60 bg-surface-low lg:min-h-[26rem]">
-      <HeroBackground imageUrl={bannerUrl} />
-      <div className="relative flex min-h-[22rem] flex-col justify-end p-8 lg:min-h-[26rem] lg:p-12">
-        <div className="max-w-2xl space-y-5">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="default" className="gap-1.5 bg-primary/15 text-primary">
-              <SparklesIcon className="size-3" />
-              Spotlight Arc
-            </Badge>
-            <Badge variant="outline">1080p ready</Badge>
-            <Badge variant="outline">Soft subtitles</Badge>
-            {match ? (
-              <Badge variant="outline">
-                {match.downloadedEpisodes}/{match.totalEpisodes} episodes available
-              </Badge>
-            ) : null}
-          </div>
-          <div className="space-y-2">
-            <p className="telemetry text-[0.55rem] text-muted-foreground">
-              {episode ? `EP ${episode.episodeNumber ?? "—"} · ${episode.seriesName}` : "Now boarding"}
-            </p>
-            <h1
-              className={cn(
-                "font-heading text-4xl font-extrabold leading-[1.05] tracking-tight text-foreground",
-                "lg:text-6xl",
-              )}
+    <section className="space-y-6" aria-label="Featured screening">
+      <CinemaMarquee
+        poster={poster}
+        title={title}
+        copy={description}
+        meta={
+          <>
+            <span className="text-pb-amber">Now showing</span>
+            {match && (
+              <span className="text-pb-bone/70">
+                {match.downloadedEpisodes} of {match.totalEpisodes} episodes saved
+              </span>
+            )}
+            {episode?.episodeNumber && (
+              <span className="text-pb-bone/70">Episode {episode.episodeNumber}</span>
+            )}
+          </>
+        }
+        actions={
+          <>
+            <Button
+              variant="default"
+              nativeButton={false}
+              render={<Link href={watchHref} />}
+              className="cinema-primary"
             >
-              {title ?? "Everything you follow, in one orbit."}
-            </h1>
-          </div>
-          <p className="line-clamp-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-            {description}
-          </p>
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            <Button size="lg" nativeButton={false} render={<Link href={watchHref} />}>
-              <PlayIcon />
-              Resume
+              Resume screening
             </Button>
             <Button
-              size="lg"
-              variant="outline"
+              variant="ghost"
               nativeButton={false}
               render={<Link href={detailHref} />}
+              className="cinema-secondary"
             >
-              View details
-              <ArrowRightIcon />
+              Open series
             </Button>
-            {!episode ? (
-              <Button
-                size="lg"
-                variant="ghost"
-                nativeButton={false}
-                render={<Link href="/explore" />}
-              >
-                <CompassIcon />
-                Explore sources
-              </Button>
-            ) : null}
+          </>
+        }
+      />
+
+      {rail.length > 0 && (
+        <>
+          <CinemaDivider />
+          <div className="flex items-end justify-between gap-4">
+            <div>
+              <p className="text-sm text-pb-bone/70">Recently screened</p>
+              <h2 className="font-heading text-xl text-pb-bone">Keep the reel turning</h2>
+            </div>
+            <Badge variant="outline" className="border-pb-line text-pb-bone/70">
+              {rail.length} in rotation
+            </Badge>
           </div>
-        </div>
-      </div>
+          <CinemaFilmstrip>
+            {rail.map((item) => (
+              <CinemaRailItem
+                key={item.id}
+                poster={poster}
+                title={item.title}
+                meta={`Episode ${item.episodeNumber ?? "—"}`}
+              />
+            ))}
+          </CinemaFilmstrip>
+        </>
+      )}
     </section>
   )
 }

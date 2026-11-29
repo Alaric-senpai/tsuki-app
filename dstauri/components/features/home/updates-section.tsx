@@ -61,8 +61,8 @@ export function UpdatesSection() {
     <section className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="telemetry text-[0.55rem] text-muted-foreground">
-            Local library · {source}
+          <p className="pb-meta text-[0.55rem] text-muted-foreground">
+            Local library, {source}
           </p>
           <h2 className="font-heading text-lg font-semibold tracking-tight text-foreground">
             Updates

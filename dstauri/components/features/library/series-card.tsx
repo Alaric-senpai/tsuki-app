@@ -18,7 +18,7 @@ export function SeriesCard({
       >
         <PosterCard
           title={series.name}
-          meta={`${series.totalEpisodes} episodes · ${series.saveDir}`}
+          meta={`${series.totalEpisodes} episodes, ${series.saveDir}`}
           imageUrl={series.bannerUrl}
           quickAction={null}
         />

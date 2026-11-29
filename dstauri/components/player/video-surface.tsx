@@ -67,7 +67,7 @@ export function VideoSurface({
         onClick={() => void player.toggle()}
       />
       {player.notice ? (
-        <p className="pointer-events-none absolute left-3 top-3 rounded-md bg-surface-container-lowest/85 px-3 py-1 text-telemetry-micro text-on-surface-variant">
+        <p className="pointer-events-none absolute left-3 top-3 rounded-md bg-surface-lowest/95 px-3 py-1 text-telemetry-micro text-on-surface-variant">
           {player.notice}
         </p>
       ) : null}

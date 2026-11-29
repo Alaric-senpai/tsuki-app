@@ -145,7 +145,7 @@ export function SettingsPanel() {
       return
     }
     toast.success("Legacy data imported", {
-      description: `${result.summary.seriesCreated} series created · ${result.summary.episodesAdded} episodes added`,
+      description: `${result.summary.seriesCreated} series created, ${result.summary.episodesAdded} episodes added`,
     })
     void legacy.refresh()
     void config.refresh()
@@ -341,7 +341,7 @@ export function SettingsPanel() {
       <div className="grid gap-4 xl:grid-cols-2">
         <Card className="rounded-xl border border-border/60 bg-surface-low">
           <CardHeader className="border-b border-border/60 px-4 py-3">
-            <p className="telemetry text-[0.5rem] text-muted-foreground">yt-dlp & queue</p>
+            <p className="pb-meta text-[0.5rem] text-muted-foreground">yt-dlp & queue</p>
             <CardTitle className="font-heading text-base font-semibold">Downloads</CardTitle>
           </CardHeader>
           <CardContent className="divide-y divide-border/40 p-0">
@@ -445,7 +445,7 @@ export function SettingsPanel() {
         <div className="space-y-4">
           <Card className="rounded-xl border border-border/60 bg-surface-low">
             <CardHeader className="border-b border-border/60 px-4 py-3">
-              <p className="telemetry text-[0.5rem] text-muted-foreground">Playback & catalogs</p>
+              <p className="pb-meta text-[0.5rem] text-muted-foreground">Playback & catalogs</p>
               <CardTitle className="font-heading text-base font-semibold">
                 Engine status
               </CardTitle>
@@ -519,7 +519,7 @@ export function SettingsPanel() {
 
           <Card className="rounded-xl border border-border/60 bg-surface-low">
             <CardHeader className="border-b border-border/60 px-4 py-3">
-              <p className="telemetry text-[0.5rem] text-muted-foreground">Data API</p>
+              <p className="pb-meta text-[0.5rem] text-muted-foreground">Data API</p>
               <CardTitle className="font-heading text-base font-semibold">YouTube</CardTitle>
             </CardHeader>
             <CardContent className="divide-y divide-border/40 p-0">
@@ -566,7 +566,7 @@ export function SettingsPanel() {
       {legacy.data.detected ? (
         <Card className="rounded-xl border border-border/60 bg-surface-low">
           <CardHeader className="border-b border-border/60 px-4 py-3">
-            <p className="telemetry text-[0.5rem] text-muted-foreground">Migration</p>
+            <p className="pb-meta text-[0.5rem] text-muted-foreground">Migration</p>
             <CardTitle className="font-heading text-base font-semibold">Legacy</CardTitle>
             <CardDescription className="text-xs text-muted-foreground">
               {legacy.data.note}
@@ -575,7 +575,7 @@ export function SettingsPanel() {
           <CardContent className="space-y-3 p-4">
             <p className="text-sm text-muted-foreground">
               {legacy.data.exportReady
-                ? `Staged export: ${legacy.data.seriesCount} series · ${legacy.data.episodeCount} episodes.`
+                ? `Staged export: ${legacy.data.seriesCount} series, ${legacy.data.episodeCount} episodes.`
                 : "No staged export yet. Pulling will create one from the legacy database."}
             </p>
             {legacyPull.error ? (
@@ -583,10 +583,10 @@ export function SettingsPanel() {
             ) : null}
             {legacyPull.summary ? (
               <p className="text-sm text-foreground">
-                Last pull: {legacyPull.summary.summary.seriesCreated} series created · {" "}
+                Last pull: {legacyPull.summary.summary.seriesCreated} series created, {" "}
                 {legacyPull.summary.summary.episodesAdded} episodes added
                 {legacyPull.summary.summary.episodesUpdated
-                  ? ` · ${legacyPull.summary.summary.episodesUpdated} updated`
+                  ? `, ${legacyPull.summary.summary.episodesUpdated} updated`
                   : ""}
               </p>
             ) : null}
@@ -607,9 +607,9 @@ export function SettingsPanel() {
 
       <AppUpdateCard />
 
-      <p className="telemetry text-[0.55rem] text-muted-foreground">
+      <p className="pb-meta text-[0.55rem] text-muted-foreground">
         Config version {config.data.version}
-        {config.savingKey ? ` · Saving ${config.savingKey}` : ""}
+        {config.savingKey ? `, Saving ${config.savingKey}` : ""}
       </p>
 
       {activeDialog ? (

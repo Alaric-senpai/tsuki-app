@@ -1,30 +1,33 @@
 import type { ReactNode } from "react"
 
-export function PageHeader({
-  eyebrow,
-  title,
-  description,
-  actions,
-}: {
+import { cn } from "@/lib/utils"
+
+type PageHeaderProps = {
+  chapter?: string
   eyebrow?: string
   title: string
   description?: string
   actions?: ReactNode
-}) {
+  className?: string
+}
+
+export function PageHeader({
+  chapter,
+  eyebrow,
+  title,
+  description,
+  actions,
+  className,
+}: PageHeaderProps) {
+  const marker = chapter ?? eyebrow
   return (
-    <header className="flex flex-col gap-4 border-b border-border/60 px-6 py-7 lg:flex-row lg:items-end lg:justify-between">
-      <div className="min-w-0 space-y-1.5">
-        {eyebrow ? <p className="telemetry text-primary">{eyebrow}</p> : null}
-        <h1 className="font-heading text-2xl font-bold tracking-tight text-foreground">
-          {title}
-        </h1>
-        {description ? (
-          <p className="max-w-2xl text-sm text-muted-foreground">{description}</p>
-        ) : null}
+    <header className={cn("cinema-head", className)}>
+      {marker ? <span className="cinema-chapter">{marker}</span> : null}
+      <div className="min-w-0">
+        <h1 className="cinema-title">{title}</h1>
+        {description ? <p className="cinema-copy">{description}</p> : null}
       </div>
-      {actions ? (
-        <div className="flex shrink-0 items-center gap-2">{actions}</div>
-      ) : null}
+      {actions ? <div className="cinema-actions">{actions}</div> : null}
     </header>
   )
 }

@@ -27,7 +27,7 @@ export function ProgressBar({
         />
       </div>
       {label ? (
-        <p className="telemetry text-[0.5rem] text-muted-foreground">{label}</p>
+        <p className="pb-meta text-[0.5rem] text-muted-foreground">{label}</p>
       ) : null}
     </div>
   )

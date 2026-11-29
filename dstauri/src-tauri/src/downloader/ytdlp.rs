@@ -122,6 +122,11 @@ impl YtDlp {
         Ok(Self { program, ffmpeg })
     }
 
+    /// Path to the yt-dlp program, for read-only metadata probes.
+    pub fn program(&self) -> &Path {
+        &self.program
+    }
+
     /// The ffmpeg yt-dlp will be told to use, if one was found.
     pub fn ffmpeg(&self) -> Option<&Path> {
         self.ffmpeg.as_deref()

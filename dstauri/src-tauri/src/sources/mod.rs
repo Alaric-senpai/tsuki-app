@@ -17,8 +17,10 @@ pub mod donghuastream;
 pub mod dongsub;
 pub mod lmanime;
 pub mod luciferdonghua;
-pub mod wowtpix;
+pub mod streamplay;
+pub mod wowtopix;
 
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -35,6 +37,21 @@ pub const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36
      (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// App data directory, registered once at startup so the Streamplay fallback
+/// can locate the bundled yt-dlp without an AppHandle in the source layer.
+static APP_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Called from `lib.rs` setup before any resolver can be invoked.
+pub fn set_app_data_dir(dir: PathBuf) {
+    let _ = APP_DATA_DIR.set(dir);
+}
+
+pub(crate) fn app_data_dir() -> Result<&'static Path, AppError> {
+    APP_DATA_DIR.get().map(PathBuf::as_path).ok_or_else(|| {
+        AppError::internal("The app data directory is not ready yet. Try the download again.")
+    })
+}
 
 /// A playable media target resolved from a source episode page.
 #[derive(Debug, Clone, Serialize)]
@@ -67,8 +84,8 @@ pub fn source_for_url(raw: &str) -> Option<&'static str> {
         Some(dongsub::SOURCE_KEY)
     } else if lmanime::is_lmanime_host(&host) {
         Some(lmanime::SOURCE_KEY)
-    } else if wowtpix::is_wowtpix_host(&host) {
-        Some(wowtpix::SOURCE_KEY)
+    } else if wowtopix::is_wowtopix_host(&host) {
+        Some(wowtopix::SOURCE_KEY)
     } else if luciferdonghua::is_luciferdonghua_host(&host) {
         Some(luciferdonghua::SOURCE_KEY)
     } else if animexin::is_animexin_host(&host) {
@@ -78,11 +95,6 @@ pub fn source_for_url(raw: &str) -> Option<&'static str> {
     } else {
         None
     }
-}
-
-#[allow(dead_code)] // used by the Explore/show-details phase
-pub fn supports(raw: &str) -> bool {
-    source_for_url(raw).is_some()
 }
 
 /// Streamplay embeds have no working resolver yet (see `docs/PROGRESS.md`).
@@ -102,29 +114,41 @@ pub fn is_streamplay_url(raw: &str) -> bool {
 /// Returns `Ok(None)` for URLs no source owns (plain YouTube links etc.), so
 /// the downloader can hand them straight to yt-dlp.
 pub async fn resolve_for_download(page_url: &str) -> Result<Option<ResolvedMedia>, AppError> {
+    // Direct Streamplay embeds are dead. Replacement candidates are generated
+    // and stored separately; the user must pick one before any URL is changed.
     if is_streamplay_url(page_url) {
-        return Err(AppError::source_with(
-            "Streamplay.co.in downloads are pending development. Choose another source or try again in a later release.",
-            format!("requested page: {page_url}"),
-        ));
+        return Err(streamplay::no_alternative_error(page_url));
     }
-    match source_for_url(page_url) {
-        Some(donghuastream::SOURCE_KEY) => Ok(Some(donghuastream::resolve(page_url).await?)),
-        Some(animekhor::SOURCE_KEY) => Ok(Some(animekhor::resolve(page_url).await?)),
-        Some(animecube_live::SOURCE_KEY) => Ok(Some(animecube_live::resolve(page_url).await?)),
-        Some(dongsub::SOURCE_KEY) => Ok(Some(dongsub::resolve(page_url).await?)),
-        Some(lmanime::SOURCE_KEY) => Ok(Some(lmanime::resolve(page_url).await?)),
-        Some(wowtpix::SOURCE_KEY) => Ok(Some(wowtpix::resolve(page_url).await?)),
-        Some(luciferdonghua::SOURCE_KEY) => Ok(Some(luciferdonghua::resolve(page_url).await?)),
-        Some(animexin::SOURCE_KEY) => Ok(Some(animexin::resolve(page_url).await?)),
+
+    let resolved = match source_for_url(page_url) {
+        Some(donghuastream::SOURCE_KEY) => Some(donghuastream::resolve(page_url).await?),
+        Some(animekhor::SOURCE_KEY) => Some(animekhor::resolve(page_url).await?),
+        Some(animecube_live::SOURCE_KEY) => Some(animecube_live::resolve(page_url).await?),
+        Some(dongsub::SOURCE_KEY) => Some(dongsub::resolve(page_url).await?),
+        Some(lmanime::SOURCE_KEY) => Some(lmanime::resolve(page_url).await?),
+        Some(wowtopix::SOURCE_KEY) => Some(wowtopix::resolve(page_url).await?),
+        Some(luciferdonghua::SOURCE_KEY) => Some(luciferdonghua::resolve(page_url).await?),
+        Some(animexin::SOURCE_KEY) => Some(animexin::resolve(page_url).await?),
         // The retired AnimeCube scraper still owns the host so a raw page is
         // never handed to yt-dlp; the live replacement is `animecube_live`.
-        Some(animecube::SOURCE_KEY) => Err(AppError::source_with(
-            "AnimeCube downloads are temporarily unavailable.",
-            format!("requested page: {page_url}"),
-        )),
-        _ => Ok(None),
+        Some(animecube::SOURCE_KEY) => {
+            return Err(AppError::source_with(
+                "AnimeCube downloads are temporarily unavailable.",
+                format!("requested page: {page_url}"),
+            ));
+        }
+        _ => None,
+    };
+
+    // Validate the *resolved* media, not just the page URL: a DonghuaStream
+    // page can resolve to a dead Streamplay embed while its own URL looks fine.
+    // Never swap in a replacement silently: the user chooses from stored options.
+    if let Some(media) = resolved.as_ref()
+        && streamplay::is_streamplay_media(&media.url)
+    {
+        return Err(streamplay::no_alternative_error(&media.url));
     }
+    Ok(resolved)
 }
 
 /// Shared HTTP client (connection pooling, rustls, compressed responses).
@@ -262,7 +286,7 @@ mod tests {
             Ok(None) => panic!("streamplay must be recognised, not treated as a generic URL"),
             Err(error) => error,
         };
-        assert!(error.message().contains("pending development"));
+        assert!(error.message().contains("no working alternative was found"));
     }
 
     #[test]

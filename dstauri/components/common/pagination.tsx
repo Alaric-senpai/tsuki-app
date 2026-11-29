@@ -54,7 +54,7 @@ export function Pagination({
       >
         <ChevronLeftIcon />
       </Button>
-      <span className="telemetry text-[0.55rem] text-muted-foreground">
+      <span className="pb-meta text-[0.55rem] text-muted-foreground">
         {page} / {pageCount}
       </span>
       <Button

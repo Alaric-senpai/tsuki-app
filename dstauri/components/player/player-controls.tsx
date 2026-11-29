@@ -135,7 +135,7 @@ export function PlayerControls({
     <div
       className={cn(
         "flex flex-wrap items-center gap-2 border-t border-outline-variant/30",
-        "bg-surface-container-lowest/85 px-3 py-2 backdrop-blur-md",
+        "bg-surface-lowest/95 px-3 py-2",
       )}
       role="group"
       aria-label="Playback controls"

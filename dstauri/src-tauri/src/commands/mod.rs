@@ -8,6 +8,7 @@ pub mod legacy;
 pub mod library;
 pub mod migrate;
 pub mod player;
+pub mod replacements;
 pub mod updates;
 pub mod watch_progress;
 pub mod youtube;

@@ -1,9 +1,10 @@
 "use client"
 
 import Link from "next/link"
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
 import {
   ArrowUpRightIcon,
+  Link2Icon,
   MoreHorizontalIcon,
   PlayIcon,
   TvIcon,
@@ -37,6 +38,7 @@ import {
   statusTone,
   type EpisodeRowData,
 } from "./episode-row"
+import { ReplacementOptionsDialog } from "./replacement-options-dialog"
 
 const features = tableFeatures({})
 const helper = createColumnHelper<typeof features, EpisodeRowData>()
@@ -51,7 +53,9 @@ function formatDate(value: string | null): string {
 }
 
 function EpisodeActions({ episode }: { episode: EpisodeRowData }) {
+  const [showReplacement, setShowReplacement] = useState(false)
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
@@ -80,8 +84,22 @@ function EpisodeActions({ episode }: { episode: EpisodeRowData }) {
             View series
           </Link>
         </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setShowReplacement(true)}>
+          <Link2Icon className="size-3.5 text-primary" />
+          Replacement options
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    {episode.url ? (
+      <ReplacementOptionsDialog
+        sourceUrl={episode.url}
+        title={episode.title}
+        episodeId={episode.id}
+        open={showReplacement}
+        onOpenChange={setShowReplacement}
+      />
+    ) : null}
+    </>
   )
 }
 
@@ -106,7 +124,7 @@ export function EpisodeTable({
               <p className="truncate text-sm font-medium text-foreground">
                 {episodeLabel(info.row.original)}
               </p>
-              <p className="telemetry truncate text-[0.55rem] text-muted-foreground">
+              <p className="pb-meta truncate text-[0.55rem] text-muted-foreground">
                 {info.row.original.videoId}
               </p>
             </div>
@@ -192,7 +210,7 @@ export function EpisodeTable({
         </TableBody>
       </Table>
       <div className="flex items-center justify-between border-t border-border/60 px-3 py-2">
-        <p className="telemetry text-[0.55rem] text-muted-foreground">
+        <p className="pb-meta text-[0.55rem] text-muted-foreground">
           {rows.length} episode{rows.length === 1 ? "" : "s"}
         </p>
         <Link

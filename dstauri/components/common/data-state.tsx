@@ -90,7 +90,7 @@ export function ErrorPanel({
         <div className="min-w-0 space-y-1">
           <h2 className="font-heading text-sm font-semibold text-foreground">{title}</h2>
           <p className="text-sm text-muted-foreground">{error.message}</p>
-          <p className="telemetry text-[0.55rem] text-muted-foreground">
+          <p className="pb-meta text-[0.55rem] text-muted-foreground">
             Code: {error.code}
           </p>
         </div>

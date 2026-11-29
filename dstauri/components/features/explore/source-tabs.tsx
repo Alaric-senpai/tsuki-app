@@ -23,7 +23,7 @@ export function SourceTabs({
     <div
       role="tablist"
       aria-label="Explore sources"
-      className="flex flex-wrap gap-1 rounded-lg border border-border/60 bg-surface-low p-1"
+      className="flex min-w-0 flex-wrap gap-1 rounded-md border border-border/60 bg-surface-low p-1"
     >
       {available.map((source) => (
         <button
@@ -33,9 +33,9 @@ export function SourceTabs({
           aria-selected={source.key === active}
           onClick={() => onSelect(source.key)}
           className={cn(
-            "rounded-md px-3 py-1.5 text-sm transition-colors",
+            "rounded-sm px-3 py-1.5 text-sm transition-colors duration-150 motion-reduce:transition-none",
             source.key === active
-              ? "bg-surface-container-high font-medium text-foreground"
+              ? "bg-surface-high font-medium text-foreground"
               : "text-muted-foreground hover:text-foreground",
           )}
         >

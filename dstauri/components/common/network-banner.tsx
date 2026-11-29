@@ -39,7 +39,7 @@ export function NetworkBanner() {
       aria-atomic="true"
       className={cn(
         "pointer-events-none fixed inset-x-0 top-3 z-50 mx-auto flex w-fit max-w-[min(90vw,32rem)] items-center gap-2.5",
-        "rounded-lg border border-amber/40 bg-surface-low/95 px-3.5 py-2 text-body-sm text-foreground shadow-l2 backdrop-blur",
+        "rounded-lg border border-amber/40 bg-surface-low/95 px-3.5 py-2 text-body-sm text-foreground shadow-l2",
       )}
     >
       <WifiOffIcon aria-hidden="true" className="size-4 shrink-0 text-amber" />

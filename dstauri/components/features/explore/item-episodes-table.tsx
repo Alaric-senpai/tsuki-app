@@ -58,11 +58,11 @@ export function ItemEpisodesTable({
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-foreground">
                 {info.row.original.numberText
-                  ? `EP ${info.row.original.numberText} · ${info.row.original.title}`
+                  ? `EP ${info.row.original.numberText}, ${info.row.original.title}`
                   : info.row.original.title}
               </p>
               {info.row.original.date ? (
-                <p className="telemetry truncate text-[0.55rem] text-muted-foreground">
+                <p className="pb-meta truncate text-[0.55rem] text-muted-foreground">
                   {info.row.original.date}
                 </p>
               ) : null}

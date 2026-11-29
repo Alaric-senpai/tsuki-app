@@ -887,6 +887,133 @@ pub async fn update_episode_source_url(
     Ok(())
 }
 
+/// A ranked replacement candidate produced by the Streamplay option search.
+#[derive(Debug, Clone)]
+pub struct NewReplacementOption {
+    pub url: String,
+    pub title: String,
+    pub source: String,
+    pub duration: i64,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct ReplacementOptionRow {
+    pub id: i64,
+    pub source_url: String,
+    pub url: String,
+    pub title: String,
+    pub source: String,
+    pub duration: i64,
+    pub score: i64,
+}
+
+/// Replace the stored options for a page. The caller only persists candidates;
+/// nothing here changes an episode until the user explicitly picks an option.
+pub async fn replace_replacement_options(
+    pool: &SqlitePool,
+    source_url: &str,
+    options: &[NewReplacementOption],
+) -> Result<(), AppError> {
+    let mut tx = pool.begin().await.map_err(db_error)?;
+    sqlx::query("DELETE FROM replacement_options WHERE source_url = ?1")
+        .bind(source_url)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    for (index, option) in options.iter().enumerate() {
+        let score = (options.len() - index) as i64;
+        sqlx::query(
+            "INSERT INTO replacement_options \
+             (source_url, url, title, source, duration, score, created_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        )
+        .bind(source_url)
+        .bind(&option.url)
+        .bind(&option.title)
+        .bind(&option.source)
+        .bind(option.duration)
+        .bind(score)
+        .bind(now_iso8601())
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    }
+    tx.commit().await.map_err(db_error)?;
+    Ok(())
+}
+
+pub async fn list_replacement_options(
+    pool: &SqlitePool,
+    source_url: &str,
+) -> Result<Vec<ReplacementOptionRow>, AppError> {
+    sqlx::query_as::<_, ReplacementOptionRow>(
+        "SELECT id, source_url, url, title, source, duration, score \
+         FROM replacement_options WHERE source_url = ?1 \
+         ORDER BY score DESC, id ASC",
+    )
+    .bind(source_url)
+    .fetch_all(pool)
+    .await
+    .map_err(db_error)
+}
+
+/// Apply one stored option. Only this command (or an explicit custom link)
+/// may change an episode URL; the resolver never substitutes media silently.
+pub async fn apply_replacement_option(pool: &SqlitePool, option_id: i64) -> Result<u64, AppError> {
+    let option = sqlx::query_as::<_, ReplacementOptionRow>(
+        "SELECT id, source_url, url, title, source, duration, score \
+         FROM replacement_options WHERE id = ?1",
+    )
+    .bind(option_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_error)?
+    .ok_or_else(|| AppError::db("That replacement option no longer exists."))?;
+    let video_id = extract_video_id(&option.url);
+    let result = sqlx::query(
+        "UPDATE episodes SET url = ?1, video_id = ?2, status = 'not_started' \
+         WHERE url = ?3",
+    )
+    .bind(&option.url)
+    .bind(&video_id)
+    .bind(&option.source_url)
+    .execute(pool)
+    .await
+    .map_err(db_error)?;
+    Ok(result.rows_affected())
+}
+
+/// Store a user-supplied replacement link and return its option id.
+pub async fn add_custom_replacement(
+    pool: &SqlitePool,
+    source_url: &str,
+    url: &str,
+    title: &str,
+) -> Result<i64, AppError> {
+    sqlx::query(
+        "INSERT INTO replacement_options \
+         (source_url, url, title, source, duration, score, created_at) \
+         VALUES (?1, ?2, ?3, 'custom', 0, 1000000, ?4) \
+         ON CONFLICT(source_url, url) DO UPDATE SET title = excluded.title, \
+         score = 1000000",
+    )
+    .bind(source_url)
+    .bind(url)
+    .bind(title)
+    .bind(now_iso8601())
+    .execute(pool)
+    .await
+    .map_err(db_error)?;
+    sqlx::query_scalar::<_, i64>(
+        "SELECT id FROM replacement_options WHERE source_url = ?1 AND url = ?2",
+    )
+    .bind(source_url)
+    .bind(url)
+    .fetch_one(pool)
+    .await
+    .map_err(db_error)
+}
+
 pub async fn episodes_by_video_ids(
     pool: &SqlitePool,
     video_ids: &[String],
@@ -1212,6 +1339,17 @@ pub fn episode_file_stems(episodes: &[Episode]) -> HashMap<String, String> {
 fn is_valid_video_id(video_id: &str) -> bool {
     let trimmed = video_id.trim();
     !trimmed.is_empty() && !trimmed.contains("://") && !trimmed.contains(char::is_whitespace)
+}
+
+/// Every configured series download folder, expanded to an absolute path.
+/// Used to scope the webview asset protocol and external-player opens to
+/// directories the app actually owns.
+pub async fn all_save_dirs(pool: &SqlitePool) -> Result<Vec<PathBuf>, AppError> {
+    let rows: Vec<String> = sqlx::query_scalar("SELECT DISTINCT save_dir FROM series")
+        .fetch_all(pool)
+        .await
+        .map_err(db_error)?;
+    Ok(rows.iter().map(|raw| expand_dir(raw)).collect())
 }
 
 /// Make sure each existing series folder has a `downloaded.txt` marker.
