@@ -28,7 +28,7 @@ function skeletonRows(count: number) {
 export function episodeHeading(episode: EpisodeWithSeries): string {
   return episode.episodeNumber === null
     ? episode.title
-    : `EP ${String(episode.episodeNumber).padStart(2, "0")}, ${episode.title}`
+    : `EP ${String(episode.episodeNumber).padStart(2, "0")} · ${episode.title}`
 }
 
 /**
@@ -85,8 +85,8 @@ export function EpisodeStatusList({
             <p className="truncate text-sm font-medium text-foreground">
               {episodeHeading(episode)}
             </p>
-            <p className="pb-meta truncate text-[0.55rem] text-muted-foreground">
-              {episode.seriesName}, {episode.videoId}
+            <p className="telemetry truncate text-[0.55rem] text-muted-foreground">
+              {episode.seriesName} · {episode.videoId}
             </p>
           </div>
           {onRetry ? (

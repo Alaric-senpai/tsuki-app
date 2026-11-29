@@ -559,17 +559,3 @@ Full report: `reports/evaluation-2026-11-29.md` (repository root).
 **Known issues:** `react-player` retained (live `/stream` route); Semgrep YAML ruleset failed during evaluation; no desktop compositor/player runtime test performed.
 
 **Open questions:** should Streamplay options include any additional third-party resolver beyond YouTube; should the replaced episode auto-retry download after a user pick (currently status resets to `not_started`).
-
-## Hallmark rebuild — Projection Booth (2026-11-29)
-
-**Done:** full UI/UX rebuild under the custom **Projection Booth** idea (cinema programme/ledger for a personal donghua archive). Picks block in `docs/design/hallmark-projection-booth.md`; Hallmark stamp on the first line of both `app/globals.css` and `app/cinema.css`.
-
-- New Tailwind v4 cinema layer in `app/cinema.css`: `@reference "tailwindcss"`, `@theme inline` colour/font tokens, OKLCH primitives in `:root` (with dark variants also tokenised), `@layer base` (overflow-x clip, body type, amber focus ring, heading wrapping), `@layer components` for `.cinema-root`, `.cinema-section`, `.cinema-head`, `.cinema-chapter`, `.cinema-title`, `.cinema-copy`, `.cinema-grid` (`minmax(0,1fr)`), `.cinema-marquee`, `.cinema-primary`, `.cinema-secondary`, `.cinema-ticket`, `.cinema-filmstrip`, `.cinema-rail-item`, `.cinema-program`, `.cinema-screen`, `.cinema-note`, `.pb-meta`, `.cinema-divider`, plus responsive blocks and `prefers-reduced-motion` fallbacks. No gradients, no `transition: all`, no animated width/height/top/left.
-- New shared structural components in `components/cinema/index.tsx`: `CinemaFrame`, `CinemaSection`, `CinemaMarquee`, `CinemaFilmstrip`, `CinemaRailItem`, `CinemaProgram`, `CinemaScreen`, `CinemaNote`, `CinemaDivider`.
-- Rebuilt shell and shared components: `app-shell.tsx` (16rem sidebar, 3.5rem header, capped `cinema-root` content), `sidebar.tsx` (projection-booth brand, chapter numbers 01–05), `top-bar.tsx` (cinema chrome, Cmd/Ctrl+K search with associated label, no decorative status dot), `page-header.tsx` (cinema-head, no eyebrow), `poster-card.tsx` (ticket card), `hero-spotlight.tsx` (marquee + filmstrip), `episode-row.tsx` (screening programme rows).
-- Home page rebuilt with `CinemaSection` chapters; shared common/feature components swept to `pb-meta` body-face labels, comma-separated meta (no middle dots), no uppercase/tracked labels, tokenised backgrounds.
-- Streamplay and replacements untouched, as requested. Rust code unchanged.
-
-**Gates (fresh):** frontend `bun run typecheck` EXIT=0, `bun run lint` EXIT=0, `bun run build` EXIT=0 (14 static pages). Rust gates were green before this UI-only rebuild and no Rust files changed. Hallmark `sloplint --genre editorial` on the rebuilt files: **0 FAIL**, 7 REFLEX (pure-white light-mode tokens, waived: neutral paper base is intentional and dark mode overrides), 1 WARN (`--pb-ink` label naming, waived).
-
-**Known issues:** shadcn primitives under `components/ui/*` were intentionally not hand-edited; `/stream` still uses `react-player` (player replacement deferred); no live screenshot/compositor review performed.

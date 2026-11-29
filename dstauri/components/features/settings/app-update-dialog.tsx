@@ -38,13 +38,13 @@ export function AppUpdateDialog() {
           <DialogTitle>Version {release?.version ?? ""} is available</DialogTitle>
           <DialogDescription>
             {release?.assetName
-              ? `${release.assetName}, ${formatBytes(Number(release.size))}`
+              ? `${release.assetName} · ${formatBytes(Number(release.size))}`
               : "A newer release of Tsuki is ready."}
           </DialogDescription>
         </DialogHeader>
 
         <div className="max-h-64 space-y-3 overflow-y-auto text-sm text-muted-foreground">
-          <p className="pb-meta text-[0.5rem] text-muted-foreground">Release notes</p>
+          <p className="telemetry text-[0.5rem] text-muted-foreground">Release notes</p>
           {release?.notes ? (
             <p className="whitespace-pre-wrap break-words">{release.notes}</p>
           ) : (

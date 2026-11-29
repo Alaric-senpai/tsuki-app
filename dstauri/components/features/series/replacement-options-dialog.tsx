@@ -111,7 +111,7 @@ export function ReplacementOptionsDialog({ sourceUrl, title, episodeId, onApplie
           </DialogDescription>
         </DialogHeader>
 
-        {loading && <p className="pb-meta text-muted-foreground">Searching other sources…</p>}
+        {loading && <p className="telemetry text-muted-foreground">Searching other sources…</p>}
 
         {error && (
           <p role="alert" className="rounded-sm border border-destructive/40 bg-destructive/10 p-3 text-body-sm text-destructive">
@@ -139,15 +139,15 @@ export function ReplacementOptionsDialog({ sourceUrl, title, episodeId, onApplie
                 )}
               >
                 <span className="truncate text-body-sm font-medium text-foreground">{option.title}</span>
-                <span className="pb-meta w-full truncate text-muted-foreground">{option.url}</span>
-                <span className="pb-meta text-primary">{option.source}</span>
+                <span className="telemetry w-full truncate text-muted-foreground">{option.url}</span>
+                <span className="telemetry text-primary">{option.source}</span>
               </button>
             </li>
           ))}
         </ul>
 
         <div className="flex min-w-0 flex-col gap-2 border-t border-border/60 pt-3">
-          <label htmlFor={`custom-replacement-${episodeId}`} className="pb-meta text-muted-foreground">
+          <label htmlFor={`custom-replacement-${episodeId}`} className="telemetry text-muted-foreground">
             Custom replacement link
           </label>
           <input

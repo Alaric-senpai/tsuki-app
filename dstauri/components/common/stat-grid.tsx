@@ -20,7 +20,7 @@ export function StatGrid({
           key={item.label}
           className="rounded-xl border border-border/60 bg-surface-low p-3"
         >
-          <dt className="pb-meta text-[0.55rem] text-muted-foreground">
+          <dt className="telemetry text-[0.55rem] text-muted-foreground">
             {item.label}
           </dt>
           <dd className="mt-1 font-mono text-lg font-semibold tracking-tight text-foreground">

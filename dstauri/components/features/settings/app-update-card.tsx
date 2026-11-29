@@ -65,7 +65,7 @@ export function AppUpdateCard() {
   return (
     <Card className="rounded-xl border border-border/60 bg-surface-low">
       <CardHeader className="border-b border-border/60 px-4 py-3">
-        <p className="pb-meta text-[0.5rem] text-muted-foreground">Application</p>
+        <p className="telemetry text-[0.5rem] text-muted-foreground">Application</p>
         <CardTitle className="font-heading text-base font-semibold">Updates</CardTitle>
         <CardDescription className="text-xs text-muted-foreground">
           Publishes AppImage, .deb and .rpm packages for Linux (Fedora uses .rpm).
@@ -101,7 +101,7 @@ export function AppUpdateCard() {
         {release ? (
           <div className="space-y-1 text-xs text-muted-foreground">
             <p className="font-telemetry-micro text-telemetry-micro text-foreground">
-              {release.version}, {release.assetName}
+              {release.version} · {release.assetName}
             </p>
             {release.notes ? (
               <p className="max-h-32 overflow-auto whitespace-pre-wrap">{release.notes}</p>

@@ -108,7 +108,7 @@ export function YouTubePanel({
                   className="object-cover transition-transform group-hover:scale-105"
                 />
                 {video.duration ? (
-                  <span className="pb-meta absolute bottom-1.5 right-1.5 rounded bg-pb-ink/90 px-1.5 py-0.5 text-[0.6rem] text-pb-bone">
+                  <span className="telemetry absolute bottom-1.5 right-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[0.6rem] text-white">
                     {video.duration}
                   </span>
                 ) : null}
@@ -117,8 +117,8 @@ export function YouTubePanel({
                 <p className="line-clamp-2 text-sm font-medium text-foreground group-hover:text-primary">
                   {video.title}
                 </p>
-                <p className="pb-meta truncate text-xs text-muted-foreground">
-                  {video.channel}, {video.viewsText}, {video.ageText}
+                <p className="telemetry truncate text-xs text-muted-foreground">
+                  {video.channel} · {video.viewsText} · {video.ageText}
                 </p>
               </div>
             </a>

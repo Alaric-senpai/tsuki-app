@@ -70,7 +70,7 @@ export function PosterGrid({
             imageUrl={card.thumbnail || null}
             badges={
               card.status ? (
-                <span className="inline-flex items-center rounded-md bg-pb-amber/15 px-1.5 py-0.5 font-heading text-[0.5rem] font-semibold normal-case text-pb-amber">
+                <span className="inline-flex items-center rounded-md bg-primary-container px-1.5 py-0.5 font-heading text-[0.5rem] font-semibold uppercase text-on-primary-container">
                   {card.status}
                 </span>
               ) : undefined

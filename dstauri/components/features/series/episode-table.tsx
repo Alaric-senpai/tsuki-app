@@ -124,7 +124,7 @@ export function EpisodeTable({
               <p className="truncate text-sm font-medium text-foreground">
                 {episodeLabel(info.row.original)}
               </p>
-              <p className="pb-meta truncate text-[0.55rem] text-muted-foreground">
+              <p className="telemetry truncate text-[0.55rem] text-muted-foreground">
                 {info.row.original.videoId}
               </p>
             </div>
@@ -210,7 +210,7 @@ export function EpisodeTable({
         </TableBody>
       </Table>
       <div className="flex items-center justify-between border-t border-border/60 px-3 py-2">
-        <p className="pb-meta text-[0.55rem] text-muted-foreground">
+        <p className="telemetry text-[0.55rem] text-muted-foreground">
           {rows.length} episode{rows.length === 1 ? "" : "s"}
         </p>
         <Link

@@ -20,7 +20,7 @@ function MetaItem({
     <div className="flex items-start gap-2">
       <Icon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
       <div className="min-w-0">
-        <p className="pb-meta text-[0.55rem] normal-case tracking-normal text-muted-foreground">
+        <p className="telemetry text-[0.55rem] uppercase tracking-wide text-muted-foreground">
           {label}
         </p>
         <p className="truncate text-xs text-foreground">{value}</p>
@@ -75,7 +75,7 @@ export function ItemHero({
         <div className="min-w-0 flex-1 space-y-4">
           <div className="flex flex-wrap items-center gap-2">
             {series.kind ? (
-              <span className="pb-meta rounded-md bg-primary/15 px-2 py-0.5 text-[0.6rem] font-semibold normal-case tracking-normal text-primary">
+              <span className="telemetry rounded-md bg-primary/15 px-2 py-0.5 text-[0.6rem] font-semibold uppercase tracking-wide text-primary">
                 {series.kind}
               </span>
             ) : null}
@@ -86,7 +86,7 @@ export function ItemHero({
               />
             ) : null}
             {series.season ? (
-              <span className="pb-meta rounded-md bg-surface-high px-2 py-0.5 text-[0.6rem] normal-case tracking-normal text-muted-foreground">
+              <span className="telemetry rounded-md bg-surface-high px-2 py-0.5 text-[0.6rem] uppercase tracking-wide text-muted-foreground">
                 {series.season}
               </span>
             ) : null}

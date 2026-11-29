@@ -12,7 +12,7 @@ export interface SessionSummary {
   etaSec: number
 }
 
-/** Library totals, live pb-meta and archive-sync errors. */
+/** Library totals, live telemetry and archive-sync errors. */
 export function SessionOverview({
   stats,
   archive,

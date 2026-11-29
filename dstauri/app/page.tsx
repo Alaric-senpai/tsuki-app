@@ -1,41 +1,41 @@
 "use client"
 
 import Link from "next/link"
-import { RadioIcon } from "lucide-react"
+import { CompassIcon, RadioIcon } from "lucide-react"
 
-import { Button } from "@/components/ui/button"
-import { CinemaSection } from "@/components/cinema"
-import { HomeLibrary, HomeStats, RecentDownloads } from "@/components/features/home/home-sections"
+import { StatusChip } from "@/components/common/status-chip"
+import {
+  HomeLibrary,
+  HomeStats,
+  RecentDownloads,
+} from "@/components/features/home/home-sections"
 import { HeroSpotlight } from "@/components/features/home/hero-spotlight"
 import { UpdatesSection } from "@/components/features/home/updates-section"
-import { useLibraryStats, useRecentEpisodes, useSeries } from "@/hooks/use-library"
-import { cn } from "@/lib/utils"
+import { Button } from "@/components/ui/button"
+import {
+  useLibraryStats,
+  useRecentEpisodes,
+  useSeries,
+} from "@/hooks/use-library"
 
-type Source = {
-  name: string
-  description: string
-  status: string
-  ready: boolean
-}
-
-const SOURCES: Source[] = [
+const SOURCES = [
   {
     name: "YouTube",
     description: "Search the full YouTube catalog with your own API key.",
     status: "API key required",
-    ready: false,
+    tone: "stalled" as const,
   },
   {
     name: "AnimeCube",
     description: "Temporarily disconnected while its playback endpoints are re-mapped.",
     status: "Temporarily unavailable",
-    ready: false,
+    tone: "stalled" as const,
   },
   {
     name: "DonghuaStream",
     description: "Trending series and the latest releases, no account needed.",
     status: "Ready",
-    ready: true,
+    tone: "active" as const,
   },
 ]
 
@@ -45,48 +45,52 @@ export default function HomePage() {
   const recent = useRecentEpisodes("downloaded", 8)
 
   return (
-    <div className="space-y-12 py-8">
+    <div className="space-y-10 px-6 py-8">
       <HeroSpotlight recent={recent} series={series} />
 
-      <CinemaSection chapter="01" title="Tonight's programme" copy="Your library, downloads and source updates at a glance.">
-        <div className="space-y-10">
-          <HomeStats stats={stats} />
-          <UpdatesSection />
-          <RecentDownloads recent={recent} />
-          <HomeLibrary series={series} />
-        </div>
-      </CinemaSection>
+      <HomeStats stats={stats} />
+      <UpdatesSection />
+      <RecentDownloads recent={recent} />
+      <HomeLibrary series={series} />
 
-      <CinemaSection
-        chapter="02"
-        title="Projection sources"
-        copy="Pick a catalog to browse. Availability is shown per source."
-        actions={
-          <Button variant="ghost" nativeButton={false} render={<Link href="/explore" />}>
-            Browse sources
-          </Button>
-        }
-      >
-        <div className="cinema-grid mt-6">
+      <section>
+        <div className="mb-4">
+          <p className="telemetry text-[0.55rem] text-muted-foreground">
+            Connected catalogs
+          </p>
+          <h2 className="font-heading text-lg font-semibold tracking-tight text-foreground">
+            Sources
+          </h2>
+        </div>
+        <div className="grid gap-3 md:grid-cols-3">
           {SOURCES.map((source) => (
-            <article key={source.name} className="cinema-screen">
-              <div className="mb-4 flex items-center gap-3">
-                <RadioIcon className="size-4 text-pb-amber" aria-hidden="true" />
-                <h3 className="font-heading text-lg text-pb-bone">{source.name}</h3>
+            <article
+              key={source.name}
+              className="rounded-xl border border-border/60 bg-surface-low p-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-high ring-1 ring-border/60">
+                    <RadioIcon className="size-4 text-primary" />
+                  </span>
+                  <h3 className="truncate font-heading text-sm font-semibold text-foreground">
+                    {source.name}
+                  </h3>
+                </div>
+                <StatusChip tone={source.tone} label={source.status} />
               </div>
-              <p className="cinema-copy">{source.description}</p>
-              <p
-                className={cn(
-                  "cinema-note mt-4",
-                  source.ready ? "text-pb-amber" : "text-pb-bone/60",
-                )}
-              >
-                {source.status}
-              </p>
+              <p className="mt-3 text-sm text-muted-foreground">{source.description}</p>
             </article>
           ))}
         </div>
-      </CinemaSection>
+      </section>
+
+      <div className="flex justify-center pb-2">
+        <Button variant="ghost" nativeButton={false} render={<Link href="/explore" />}>
+          <CompassIcon />
+          Find something new
+        </Button>
+      </div>
     </div>
   )
 }
