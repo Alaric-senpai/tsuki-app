@@ -127,6 +127,7 @@ function SeriesDetail() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [downloadError, setDownloadError] = useState<AppIpcError | null>(null)
   const series = useSeriesDetail(id)
+  const detail = series.data
   const archive = useArchiveSync()
   const episodes = useEpisodes(
     series.data?.id ?? null,
@@ -266,8 +267,6 @@ function SeriesDetail() {
         episode.videoId.toLowerCase().includes(needle),
     )
   }, [episodes.data, query])
-
-  const detail = series.data
 
   // DataTable owns the selection checkbox column, so it is not defined here.
   const columns = useMemo(() => {

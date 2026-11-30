@@ -129,9 +129,7 @@ pub async fn check_single_series_updates(
         new_episodes: 0,
         error: None,
     };
-    if !target.source_key.is_empty()
-        && !target.source_key.eq_ignore_ascii_case("donghuastream")
-    {
+    if !target.source_key.is_empty() && !target.source_key.eq_ignore_ascii_case("donghuastream") {
         outcome.error = Some(format!(
             "{} is not supported for update checks yet.",
             target.source_key

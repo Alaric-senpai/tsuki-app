@@ -88,11 +88,13 @@ pub async fn get_episode_sources(
     let rows = queries::episode_sources(state.db().pool(), series_id).await?;
     Ok(rows
         .into_iter()
-        .map(|(episode_id, download_source, source_resolved)| EpisodeSource {
-            episode_id,
-            download_source,
-            source_resolved: source_resolved != 0,
-        })
+        .map(
+            |(episode_id, download_source, source_resolved)| EpisodeSource {
+                episode_id,
+                download_source,
+                source_resolved: source_resolved != 0,
+            },
+        )
         .collect())
 }
 
