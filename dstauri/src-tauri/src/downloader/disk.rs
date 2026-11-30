@@ -67,6 +67,25 @@ pub async fn scan_disk_usage(pool: &SqlitePool) -> Result<DiskUsage, AppError> {
     })
 }
 
+/// Disk usage for one series folder, for its own detail page.
+pub async fn scan_series_disk_usage(
+    pool: &SqlitePool,
+    series_id: i64,
+) -> Result<SeriesUsage, AppError> {
+    let series = queries::get_series_summary_by_id(pool, series_id)
+        .await?
+        .ok_or_else(|| AppError::db("That series no longer exists."))?;
+    let dir = queries::expand_dir(&series.save_dir);
+    let (bytes, files) = walk(&dir, 0);
+    Ok(SeriesUsage {
+        series_id,
+        name: series.name,
+        path: dir.to_string_lossy().to_string(),
+        bytes,
+        files,
+    })
+}
+
 /// Depth-limited walk that never follows symlinks (a link into a parent folder
 /// would otherwise loop forever and inflate the totals).
 fn walk(path: &Path, depth: usize) -> (u64, u64) {

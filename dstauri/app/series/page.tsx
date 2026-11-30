@@ -1,6 +1,6 @@
 "use client"
 
-import { Suspense, useCallback, useMemo, useState } from "react"
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { toast } from "sonner"
@@ -14,6 +14,9 @@ import {
   DownloadIcon,
   PlayIcon,
   RadioIcon,
+  RefreshCwIcon,
+  HardDriveIcon,
+  Link2Icon,
 } from "lucide-react"
 
 import { EmptyState } from "@/components/common/empty-state"
@@ -50,11 +53,21 @@ import {
   useUpdatePreference,
 } from "@/hooks/use-library"
 import { EpisodeDialog } from "@/components/features/series/episode-dialog"
+import { ReplacementOptionsDialog } from "@/components/features/series/replacement-options-dialog"
 import { SeriesEditDialog } from "@/components/features/series/series-edit-dialog"
 import { useDownloadQueue } from "@/hooks/use-downloads"
 import { toAppIpcError, type AppIpcError } from "@/lib/ipc/client"
-import type { Episode } from "@/lib/ipc/library"
-import { cn } from "@/lib/utils"
+import {
+  checkSingleSeriesUpdates,
+  getEpisodeSources,
+  getSeriesDownloadSource,
+  resolveSeriesSources,
+  type Episode,
+  type EpisodeSource,
+  type SeriesUpdate,
+} from "@/lib/ipc/library"
+import { scanSeriesDiskUsage, type SeriesUsage } from "@/lib/ipc/downloads"
+import { formatBytes, cn } from "@/lib/utils"
 
 const STATUS_FILTERS = [
   { label: "All", value: undefined },
@@ -124,6 +137,61 @@ function SeriesDetail() {
   const bannerPick = useBannerPick()
   const updatePreference = useUpdatePreference()
   const { start: startJob } = useDownloadQueue()
+  const [episodeSources, setEpisodeSources] = useState<EpisodeSource[]>([])
+  const [seriesSource, setSeriesSource] = useState<string | null>(null)
+  const [seriesUsage, setSeriesUsage] = useState<SeriesUsage | null>(null)
+  const [singleUpdate, setSingleUpdate] = useState<SeriesUpdate | null>(null)
+  const [altEpisode, setAltEpisode] = useState<Episode | null>(null)
+  const resolvedSeries = useRef<Set<number>>(new Set())
+
+  const refreshSources = useCallback(async (seriesId: number) => {
+    const [sources, origin, usage] = await Promise.all([
+      getEpisodeSources(seriesId),
+      getSeriesDownloadSource(seriesId),
+      scanSeriesDiskUsage(seriesId),
+    ])
+    setEpisodeSources(sources)
+    setSeriesSource(origin)
+    setSeriesUsage(usage)
+  }, [])
+
+  useEffect(() => {
+    if (!detail) {
+      return
+    }
+    const seriesId = detail.id
+    // Resolve every not-downloaded episode once, then show the stored origin.
+    if (!resolvedSeries.current.has(seriesId)) {
+      resolvedSeries.current.add(seriesId)
+      void resolveSeriesSources(seriesId).finally(() => {
+        void refreshSources(seriesId)
+        episodes.refresh()
+      })
+    } else {
+      void refreshSources(seriesId)
+    }
+  }, [detail, refreshSources, episodes])
+
+  const checkOne = useCallback(async () => {
+    if (!detail) return
+    try {
+      const result = await checkSingleSeriesUpdates(detail.id)
+      setSingleUpdate(result)
+      toast.success(
+        result.newEpisodes > 0
+          ? `${result.newEpisodes} new episode(s) found`
+          : "No new episodes found",
+      )
+      if (result.newEpisodes > 0) {
+        episodes.refresh()
+        series.refresh()
+      }
+    } catch (cause) {
+      toast.error("Update check failed", {
+        description: cause instanceof Error ? cause.message : String(cause),
+      })
+    }
+  }, [detail, episodes, series])
 
   const startDownload = useCallback(
     (episode: Episode) => {
@@ -410,6 +478,10 @@ function SeriesDetail() {
     }
   }, [detail, updatePreference, series])
 
+  const alternativeCandidate = episodes.data.find(
+    (episode) => episode.status !== "downloaded",
+  )
+
   return (
     <>
       <PageHeader
@@ -442,10 +514,30 @@ function SeriesDetail() {
                 variant="outline"
                 disabled={updatePreference.busy}
                 onClick={() => void toggleUpdates()}
-                title="Check this series for new episodes from its source"
+                title="Enable or disable automatic update checks"
               >
                 {detail.checkUpdates ? <BellIcon /> : <BellOffIcon />}
                 {detail.checkUpdates ? "Updates on" : "Check for updates"}
+              </Button>
+            ) : null}
+            {detail && detail.sourceUrl ? (
+              <Button
+                variant="outline"
+                onClick={() => void checkOne()}
+                title="Check only this series for new episodes"
+              >
+                <RefreshCwIcon />
+                Check now
+              </Button>
+            ) : null}
+            {alternativeCandidate ? (
+              <Button
+                variant="outline"
+                onClick={() => setAltEpisode(alternativeCandidate)}
+                title="Search other sources for this episode"
+              >
+                <Link2Icon />
+                Find alternatives
               </Button>
             ) : null}
           </>
@@ -471,6 +563,61 @@ function SeriesDetail() {
               onSyncArchives={() => void archive.sync()}
               syncing={archive.syncing}
             />
+
+            <section className="grid gap-3 rounded-xl border border-border/60 bg-surface-low p-4 sm:grid-cols-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <HardDriveIcon className="size-4 shrink-0 text-primary" />
+                <div className="min-w-0">
+                  <p className="telemetry text-[0.55rem] text-muted-foreground">
+                    Disk used by this series
+                  </p>
+                  <p className="truncate text-sm font-medium text-foreground">
+                    {seriesUsage ? formatBytes(seriesUsage.bytes) : "—"}
+                    {seriesUsage && seriesUsage.files > 0 ? (
+                      <span className="telemetry ml-2 text-muted-foreground">
+                        {seriesUsage.files} file{seriesUsage.files === 1 ? "" : "s"}
+                      </span>
+                    ) : null}
+                  </p>
+                </div>
+              </div>
+              <div className="flex min-w-0 items-center gap-2">
+                <Link2Icon className="size-4 shrink-0 text-primary" />
+                <div className="min-w-0">
+                  <p className="telemetry text-[0.55rem] text-muted-foreground">
+                    Download source
+                  </p>
+                  <p className="truncate text-sm font-medium text-foreground">
+                    {seriesSource ?? (
+                      <span className="text-muted-foreground">
+                        {episodeSources.some((row) => row.sourceResolved)
+                          ? "Unresolved"
+                          : "Resolving…"}
+                      </span>
+                    )}
+                  </p>
+                </div>
+              </div>
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                {episodeSources
+                  .filter((row) => row.downloadSource)
+                  .slice(0, 3)
+                  .map((row) => (
+                    <span
+                      key={row.episodeId}
+                      className="telemetry rounded-md border border-border/60 bg-surface-high px-2 py-1 text-[0.6rem] text-muted-foreground"
+                    >
+                      #{row.episodeId}: {row.downloadSource}
+                    </span>
+                  ))}
+              </div>
+            </section>
+
+            {singleUpdate?.error ? (
+              <p className="text-sm text-destructive" role="alert">
+                Update check: {singleUpdate.error}
+              </p>
+            ) : null}
 
             {archive.error ? (
               <p className="text-sm text-destructive" role="alert">
@@ -607,6 +754,21 @@ function SeriesDetail() {
           onConfirm={handleDeleteEpisode}
         />
       )}
+
+      {altEpisode ? (
+        <ReplacementOptionsDialog
+          sourceUrl={altEpisode.url}
+          title={altEpisode.title}
+          episodeId={altEpisode.id}
+          open={true}
+          onOpenChange={(open) => {
+            if (!open) {
+              setAltEpisode(null)
+              void refreshSources(altEpisode.seriesId)
+            }
+          }}
+        />
+      ) : null}
 
       <Dialog open={bulkDeleteOpen} onOpenChange={setBulkDeleteOpen}>
         <DialogContent className="sm:max-w-md">

@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { CompassIcon, LibraryIcon, PlayIcon } from "lucide-react"
 
@@ -15,11 +16,35 @@ import type {
   LibraryStats,
   SeriesSummary,
 } from "@/lib/ipc/library"
+import { scanDiskUsage } from "@/lib/ipc/downloads"
+import { formatBytes } from "@/lib/utils"
 
 import { SeriesCard } from "../library/series-card"
 import { EpisodeRow } from "../series/episode-row"
 
 export function HomeStats({ stats }: { stats: AsyncResource<LibraryStats> }) {
+  const [diskBytes, setDiskBytes] = useState<number | null>(null)
+
+  useEffect(() => {
+    let active = true
+    // Only the aggregate is shown on Home; per-series usage lives on the
+    // series detail page.
+    void scanDiskUsage()
+      .then((usage) => {
+        if (active) {
+          setDiskBytes(usage.totalBytes)
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setDiskBytes(null)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
   if (stats.error) {
     return <ErrorPanel error={stats.error} onRetry={stats.refresh} />
   }
@@ -31,6 +56,10 @@ export function HomeStats({ stats }: { stats: AsyncResource<LibraryStats> }) {
         { label: "Episodes", value: stats.data.episodeCount },
         { label: "Downloaded", value: stats.data.downloadedCount },
         { label: "Needs attention", value: stats.data.failedCount },
+        {
+          label: "Disk used",
+          value: diskBytes === null ? "—" : formatBytes(diskBytes),
+        },
       ]}
     />
   )

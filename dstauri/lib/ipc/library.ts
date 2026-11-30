@@ -175,6 +175,35 @@ export function checkSeriesUpdates(): Promise<SeriesUpdate[]> {
   return ipcCall<SeriesUpdate[]>("check_series_updates", [])
 }
 
+/** Re-check one series from its detail page. */
+export function checkSingleSeriesUpdates(seriesId: number): Promise<SeriesUpdate> {
+  return ipcCall<SeriesUpdate>("check_single_series_updates", {
+    seriesId,
+    seriesName: "",
+    newEpisodes: 0,
+    error: null,
+  }, { seriesId })
+}
+
+export interface EpisodeSource {
+  episodeId: number
+  downloadSource: string | null
+  sourceResolved: boolean
+}
+
+/** Resolve each not-downloaded episode's origin at most once. */
+export function resolveSeriesSources(seriesId: number): Promise<number> {
+  return ipcCall<number>("resolve_series_sources", 0, { seriesId })
+}
+
+export function getEpisodeSources(seriesId: number): Promise<EpisodeSource[]> {
+  return ipcCall<EpisodeSource[]>("get_episode_sources", [], { seriesId })
+}
+
+export function getSeriesDownloadSource(seriesId: number): Promise<string | null> {
+  return ipcCall<string | null>("get_series_download_source", null, { seriesId })
+}
+
 /** Opt a library entry in or out of the Home updates check. */
 export function setSeriesCheckUpdates(
   id: number,

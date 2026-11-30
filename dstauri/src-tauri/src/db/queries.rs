@@ -870,6 +870,81 @@ pub async fn episodes_needing_replacement(
     sqlx::query_as(&sql).fetch_all(pool).await.map_err(db_error)
 }
 
+/// Nullable source origin recorded on a series detail page.
+pub async fn series_download_source(
+    pool: &SqlitePool,
+    id: i64,
+) -> Result<Option<String>, AppError> {
+    sqlx::query_scalar("SELECT download_source FROM series WHERE id = ?1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .map_err(db_error)
+}
+
+/// Episodes that still need a one-time source resolution pass.
+pub async fn unresolved_episodes(
+    pool: &SqlitePool,
+    series_id: i64,
+) -> Result<Vec<(i64, String, String)>, AppError> {
+    sqlx::query_as(
+        "SELECT id, url, title FROM episodes \
+         WHERE series_id = ?1 AND status <> 'downloaded' AND source_resolved = 0",
+    )
+    .bind(series_id)
+    .fetch_all(pool)
+    .await
+    .map_err(db_error)
+}
+
+/// Record the resolved origin for one episode and mark it resolved.
+pub async fn set_episode_download_source(
+    pool: &SqlitePool,
+    id: i64,
+    source: &str,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE episodes SET download_source = ?1, source_resolved = 1 WHERE id = ?2")
+        .bind(source)
+        .bind(id)
+        .execute(pool)
+        .await
+        .map_err(db_error)?;
+    Ok(())
+}
+
+/// Fill the series-level origin once, without overwriting a stored value.
+pub async fn set_series_download_source(
+    pool: &SqlitePool,
+    id: i64,
+    source: &str,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE series SET download_source = ?1, source_resolved = 1 \
+         WHERE id = ?2 AND download_source IS NULL",
+    )
+    .bind(source)
+    .bind(id)
+    .execute(pool)
+    .await
+    .map_err(db_error)?;
+    Ok(())
+}
+
+/// Source origins for every episode of one series.
+pub async fn episode_sources(
+    pool: &SqlitePool,
+    series_id: i64,
+) -> Result<Vec<(i64, Option<String>, i64)>, AppError> {
+    sqlx::query_as(
+        "SELECT id, download_source, source_resolved FROM episodes \
+         WHERE series_id = ?1 ORDER BY episode_number, id",
+    )
+    .bind(series_id)
+    .fetch_all(pool)
+    .await
+    .map_err(db_error)
+}
+
 /// Point an episode at a replacement page URL (background source repair).
 pub async fn update_episode_source_url(
     pool: &SqlitePool,

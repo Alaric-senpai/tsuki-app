@@ -106,15 +106,9 @@ export function useDownloadQueue(): DownloadQueue {
 
     void listenDownloadRemoved((episodeId) => {
       cleared.current.add(episodeId)
+      // Keep the console history: an error row is removed from the live queue
+      // as soon as the job settles, but its output must stay readable.
       setSnapshots((current) => applyRemovedId(current, episodeId))
-      setConsoleLines((current) => {
-        if (!(episodeId in current)) {
-          return current
-        }
-        const next = { ...current }
-        delete next[episodeId]
-        return next
-      })
     }).then((unlisten) => {
       unlistenRemoved = unlisten
     })

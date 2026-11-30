@@ -118,6 +118,12 @@ pub async fn enqueue_episode(
         max_retries,
     };
 
+    // Starting a download explicitly must actually start it: a queue left
+    // paused from an earlier session otherwise accepts the row and never pumps.
+    if state.downloads().is_paused() {
+        state.downloads().pause_all(false);
+    }
+
     // Mark the row before the queue starts so the UI reflects intent
     // immediately, even while another episode is still downloading.
     queries::set_episode_status_by_id(pool, episode_id, "queued").await?;
@@ -181,6 +187,15 @@ pub async fn scan_disk_usage(
     state: State<'_, AppState>,
 ) -> Result<downloader::disk::DiskUsage, AppError> {
     downloader::disk::scan_disk_usage(state.db().pool()).await
+}
+
+/// Disk usage of a single series folder, shown on its detail page.
+#[tauri::command]
+pub async fn scan_series_disk_usage(
+    state: State<'_, AppState>,
+    series_id: i64,
+) -> Result<downloader::disk::SeriesUsage, AppError> {
+    downloader::disk::scan_series_disk_usage(state.db().pool(), series_id).await
 }
 
 /// Download a newer yt-dlp into app data (preferred over the bundled copy).

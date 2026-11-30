@@ -333,6 +333,11 @@ impl DownloadManager {
         if let Ok(mut set) = self.removed.lock() {
             set.remove(&job.episode_id);
         }
+        // A previously paused/id must not be skipped when the user explicitly
+        // starts it again — that left it sitting in the queue forever.
+        if let Ok(mut set) = self.paused_jobs.lock() {
+            set.remove(&job.episode_id);
+        }
         self.commands
             .send(Command::Enqueue(job))
             .map_err(|_| AppError::download("The download queue is not running."))?;

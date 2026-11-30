@@ -172,32 +172,66 @@ pub async fn fetch_text(url: &str) -> Result<String, AppError> {
     // A cached connectivity check keeps offline Explore searches from failing
     // with a confusing source-parser error. The probe is short and shared.
     crate::network::ensure_online().await?;
-    let response = client()?
-        .get(url)
-        .header(reqwest::header::ACCEPT, "text/html,application/xhtml+xml")
-        .send()
-        .await
-        .map_err(|err| {
-            AppError::source_with(
-                "Could not reach the source site. Check your connection and try again.",
-                format!("{url}: {err}"),
-            )
-        })?;
+    let client = client()?;
+    let mut last_transport_error = String::new();
 
-    let status = response.status();
-    if !status.is_success() {
-        return Err(AppError::source_with(
-            format!("The source site answered with HTTP {status}."),
-            url.to_string(),
-        ));
+    // Transient DNS/TLS/timeout failures are retried once. Status errors are
+    // not: a 404 will not change on a second request.
+    for attempt in 0..2 {
+        let response = match client
+            .get(url)
+            .header(
+                reqwest::header::ACCEPT,
+                "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
+            )
+            .send()
+            .await
+        {
+            Ok(response) => response,
+            Err(err) => {
+                last_transport_error = err.to_string();
+                if attempt == 0 {
+                    tokio::time::sleep(Duration::from_millis(400)).await;
+                    continue;
+                }
+                return Err(AppError::source_with(
+                    "Could not reach the source site. Check your connection and try again.",
+                    format!("{url}: {last_transport_error}"),
+                ));
+            }
+        };
+
+        let status = response.status();
+        if !status.is_success() {
+            return Err(AppError::source_with(
+                format!("The source site answered with HTTP {status}."),
+                url.to_string(),
+            ));
+        }
+
+        // Bytes + lossy UTF-8 avoids reqwest's charset decoder failing on
+        // mixed Next.js flight payloads and other non-UTF-8 source responses.
+        let bytes = match response.bytes().await {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                last_transport_error = err.to_string();
+                if attempt == 0 {
+                    tokio::time::sleep(Duration::from_millis(400)).await;
+                    continue;
+                }
+                return Err(AppError::source_with(
+                    "The source site sent a response that could not be read.",
+                    format!("{url}: {last_transport_error}"),
+                ));
+            }
+        };
+        return Ok(String::from_utf8_lossy(&bytes).into_owned());
     }
 
-    response.text().await.map_err(|err| {
-        AppError::source_with(
-            "The source site sent a response that could not be read.",
-            format!("{url}: {err}"),
-        )
-    })
+    Err(AppError::source_with(
+        "Could not reach the source site. Check your connection and try again.",
+        format!("{url}: {last_transport_error}"),
+    ))
 }
 
 /// True when a direct URL looks like an HLS manifest.

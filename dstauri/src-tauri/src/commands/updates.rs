@@ -111,6 +111,67 @@ pub async fn check_series_updates(
     Ok(results)
 }
 
+/// Re-check one series from its own detail page, regardless of the global
+/// update-check preference. The result uses the same shape as the Home check.
+#[tauri::command]
+pub async fn check_single_series_updates(
+    state: State<'_, AppState>,
+    series_id: i64,
+) -> Result<SeriesUpdate, AppError> {
+    let pool = state.db().pool();
+    let minutes = state.config()?.explore.cache_minutes;
+    let target = queries::get_series_summary_by_id(pool, series_id)
+        .await?
+        .ok_or_else(|| AppError::db("That series no longer exists."))?;
+    let mut outcome = SeriesUpdate {
+        series_id: target.id,
+        series_name: target.name.clone(),
+        new_episodes: 0,
+        error: None,
+    };
+    if !target.source_key.is_empty()
+        && !target.source_key.eq_ignore_ascii_case("donghuastream")
+    {
+        outcome.error = Some(format!(
+            "{} is not supported for update checks yet.",
+            target.source_key
+        ));
+        return Ok(outcome);
+    }
+    match browse::series(&target.source_url, minutes, true).await {
+        Ok(remote) => {
+            let known = queries::list_episodes(pool, target.id, None).await?;
+            let known_urls: HashSet<String> = known.iter().map(|row| canonical(&row.url)).collect();
+            let known_ids: HashSet<String> =
+                known.iter().map(|row| extract_video_id(&row.url)).collect();
+            let last_known_number = known
+                .iter()
+                .filter_map(|row| row.episode_number)
+                .max()
+                .unwrap_or(0);
+            let new_episodes = remote
+                .episodes
+                .iter()
+                .filter(|episode| {
+                    if known_urls.contains(&canonical(&episode.url)) {
+                        return false;
+                    }
+                    if known_ids.contains(&extract_video_id(&episode.url)) {
+                        return false;
+                    }
+                    !episode
+                        .episode_number
+                        .is_some_and(|number| number <= last_known_number)
+                })
+                .count() as i64;
+            queries::record_update_check(pool, target.id, new_episodes).await?;
+            outcome.new_episodes = new_episodes;
+        }
+        Err(error) => outcome.error = Some(error.message().to_string()),
+    }
+    Ok(outcome)
+}
+
 /// Opt a library entry in or out of update checks.
 #[tauri::command]
 pub async fn set_series_check_updates(
