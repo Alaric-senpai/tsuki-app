@@ -571,7 +571,9 @@ Full report: `reports/evaluation-2026-11-29.md` (repository root).
 - **Frontend wiring.** `lib/ipc/explore.ts`, `useExplore` and the Explore filter bar pass the new filters; an "All" entry is prepended in the UI because the Rust model has no empty-string option.
 - **CI.** Tests builds the TUI sidecar before any cargo step and gates the whole workspace (`--workspace` on clippy and test). `release.yml` selects the `tsuki` package from workspace metadata instead of `packages[0]`.
 
-**Gates:** run on GitHub Actions per `test.md` (dev branches are the source of truth). Local, non-build checks: `cargo fmt --all -- --check` clean, `bun run typecheck` clean, `bun run lint` clean, `bun run test` 8 files / 47 tests passed. `cargo clippy`, `cargo test` and `bun run build` are intentionally not run locally (low-RAM dev machine) — see the CI run for this branch.
+**Gates:** run on GitHub Actions per `test.md` (dev branches are the source of truth). Local, non-build checks: `cargo fmt --all -- --check` clean, `bun run typecheck` clean, `bun run lint` clean, `bun run test` 8 files / 47 tests passed. `cargo clippy`, `cargo test` and `bun run build` are intentionally not run locally (low-RAM dev machine).
+
+**CI (Tests run 46845628971, `1.1.5`, commit 47fe04d): green.** Rust gates: fmt, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (218 lib + 10 CLI + 8 integration = 236 passed). Frontend gates: typecheck, vitest (47), lint, static export build. `All checks` success. The TUI sidecar build ran before the cargo steps, so the sidecar path is verified.
 
 **Known issues:** mirror alternatives are not exposed in the UI (ranked silent fallback only); `resolve_all()` exists but no caller uses it yet; the player was not exercised on a desktop compositor this session; the release workflow cannot be verified from a dev branch.
 
