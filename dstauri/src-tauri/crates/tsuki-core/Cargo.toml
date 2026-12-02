@@ -1,0 +1,39 @@
+[package]
+name = "tsuki-core"
+version = "1.1.5"
+description = "Tsuki core: config, SQLite catalog, remote sources and the download queue (no UI, no Tauri)"
+authors = ["Alaric senpai"]
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.8", features = ["sqlite", "runtime-tokio", "migrate", "macros"] }
+tokio = { version = "1", features = [
+    "rt-multi-thread",
+    "macros",
+    "sync",
+    "process",
+    "fs",
+    "io-util",
+    "time",
+] }
+thiserror = "2"
+regex = "1"
+sha1 = "0.10"
+url = "2"
+reqwest = { version = "0.12", default-features = false, features = [
+    "rustls-tls",
+    "gzip",
+    "brotli",
+    "charset",
+] }
+ts-rs = "12.0.1"
+sha2 = "0.11.1"
+aes-gcm = { version = "0.11.1", features = ["aes", "alloc"] }
+base64 = "0.23.1"
+
+[dev-dependencies]
+tempfile = "3"

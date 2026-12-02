@@ -7,6 +7,11 @@
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
+use crate::downloader;
+use crate::downloader::DownloadSnapshot;
+use crate::downloader::events::DownloadEvents;
+use crate::downloader::queue::ConsoleLine;
+
 /// Emitted whenever the catalog changed in a way the UI should re-read.
 pub const LIBRARY_CHANGED: &str = "library://changed";
 
@@ -60,4 +65,88 @@ pub fn replacement_complete(app: &AppHandle, report: &impl Serialize) {
     if let Err(error) = app.emit(REPLACEMENT_COMPLETE, report) {
         log::warn!("could not emit {REPLACEMENT_COMPLETE}: {error}");
     }
+}
+
+/// Bridges the shared download queue to the webview, the tray and the OS.
+///
+/// `tsuki-core` owns the queue but must not depend on Tauri, so it reports
+/// through [`DownloadEvents`]; this adapter is the only place where a queue
+/// event becomes a Tauri event.
+pub struct TauriEvents {
+    app: AppHandle,
+}
+
+impl TauriEvents {
+    pub fn new(app: AppHandle) -> Self {
+        Self { app }
+    }
+}
+
+impl DownloadEvents for TauriEvents {
+    fn state(&self, snapshot: DownloadSnapshot) {
+        if let Err(error) = self.app.emit(downloader::queue::EVENT_STATE, snapshot) {
+            log::warn!("could not emit {}: {error}", downloader::queue::EVENT_STATE);
+        }
+    }
+
+    fn console(&self, line: ConsoleLine) {
+        if let Err(error) = self.app.emit(downloader::queue::EVENT_CONSOLE, line) {
+            log::warn!(
+                "could not emit {}: {error}",
+                downloader::queue::EVENT_CONSOLE
+            );
+        }
+    }
+
+    fn removed(&self, episode_id: i64) {
+        if let Err(error) = self.app.emit(downloader::queue::EVENT_REMOVED, episode_id) {
+            log::warn!(
+                "could not emit {}: {error}",
+                downloader::queue::EVENT_REMOVED
+            );
+        }
+    }
+
+    fn library_changed(&self) {
+        library_changed(&self.app);
+    }
+
+    fn notify(&self, title: &str, body: &str) {
+        use tauri_plugin_notification::NotificationExt;
+        if let Err(error) = self
+            .app
+            .notification()
+            .builder()
+            .title(title)
+            .body(body)
+            .show()
+        {
+            log::warn!("could not show a notification: {error}");
+        }
+    }
+
+    fn queue_depth(&self, active: usize, speed_bps: f64) {
+        refresh_tray(&self.app, active, speed_bps);
+    }
+}
+
+/// Push the current queue depth and speed into the tray tooltip.
+fn refresh_tray(app: &AppHandle, count: usize, speed_bps: f64) {
+    let Some(tray) = app.tray_by_id(downloader::TRAY_ID) else {
+        return;
+    };
+    let tooltip = if count == 0 {
+        "Tsuki — idle".to_string()
+    } else {
+        format!(
+            "Tsuki — {count} downloading · {:.1} MB/s",
+            speed_bps / (1024.0 * 1024.0)
+        )
+    };
+    let _ = tray.set_tooltip(Some(tooltip));
+    let _ = tray.set_title(if count == 0 {
+        None
+    } else {
+        Some(count.to_string())
+    });
 }
