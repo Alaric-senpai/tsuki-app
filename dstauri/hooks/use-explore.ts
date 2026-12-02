@@ -8,6 +8,7 @@ import {
   exploreSeries,
   exploreSources,
   importSourceSeries,
+  type CatalogExtras,
   type CatalogFilters,
   type CatalogPage,
   type CatalogQuery,
@@ -20,7 +21,15 @@ import { toAppIpcError, type AppIpcError } from "@/lib/ipc/client"
 import { useAsyncResource, type AsyncResource } from "./use-async-resource"
 
 const NO_SOURCES: SourceInfo[] = []
-const NO_FILTERS: CatalogFilters = { genres: [], orders: [], statuses: [], kinds: [] }
+const NO_FILTERS: CatalogFilters = {
+  genres: [],
+  orders: [],
+  statuses: [],
+  kinds: [],
+  seasons: [],
+  studios: [],
+  subs: [],
+}
 const NO_PAGE: CatalogPage = {
   source: "",
   mode: "catalog",
@@ -57,13 +66,14 @@ export function useExploreCatalog(
   source: string | null,
   query: CatalogQuery,
   refreshToken = 0,
+  extras?: CatalogExtras | null,
 ): AsyncResource<CatalogPage> {
   const load = useCallback(
     () =>
       source === null || source === ""
         ? Promise.resolve(NO_PAGE)
-        : exploreCatalog(source, query, refreshToken > 0),
-    [source, query, refreshToken],
+        : exploreCatalog(source, query, refreshToken > 0, extras),
+    [source, query, refreshToken, extras],
   )
   return useAsyncResource(load, NO_PAGE)
 }

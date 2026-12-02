@@ -38,7 +38,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
       - name: Cache bundled sidecars
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: dstauri/src-tauri/binaries
           key: sidecars-${{ runner.os }}-${{ hashFiles('dstauri/scripts/fetch-sidecars.sh') }}
@@ -47,12 +47,17 @@ jobs:
       - name: Fetch sidecars
         working-directory: dstauri
         run: bash scripts/fetch-sidecars.sh
+      - name: Build TUI sidecar
+        working-directory: dstauri
+        run: bash scripts/build-cli-sidecar.sh
       - name: cargo fmt
         run: cargo fmt --all -- --check
+      # --workspace is explicit: the app crate, tsuki-core and tsuki-cli are all
+      # gated, so a change to `default-members` can never silently skip the CLI.
       - name: cargo clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: cargo test
-        run: cargo test
+        run: cargo test --workspace
 
   frontend:
     name: Frontend gates

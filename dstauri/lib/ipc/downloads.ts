@@ -112,6 +112,16 @@ export function scanDiskUsage(): Promise<DiskUsage> {
   return ipcCall<DiskUsage>("scan_disk_usage", { series: [], totalBytes: 0, totalFiles: 0 })
 }
 
+export function scanSeriesDiskUsage(seriesId: number): Promise<SeriesUsage> {
+  return ipcCall<SeriesUsage>("scan_series_disk_usage", {
+    seriesId: 0,
+    name: "",
+    path: "",
+    bytes: 0,
+    files: 0,
+  }, { seriesId })
+}
+
 /** Install a newer yt-dlp in app data; returns the new `--version` string. */
 export function updateYtDlp(): Promise<string> {
   return ipcCall<string>("update_ytdlp", "")

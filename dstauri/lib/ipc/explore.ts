@@ -24,6 +24,23 @@ export interface CatalogFilters {
   orders: FilterOption[]
   statuses: FilterOption[]
   kinds: FilterOption[]
+  /** DonghuaStream only; empty for every other source. */
+  seasons: FilterOption[]
+  /** DonghuaStream only; empty for every other source. */
+  studios: FilterOption[]
+  /** DonghuaStream only; empty for every other source. */
+  subs: FilterOption[]
+}
+
+/**
+ * DonghuaStream filters the shared {@link CatalogQuery} does not model.
+ * Sending an all-empty object is harmless; sending nothing keeps the legacy
+ * request exactly as it was.
+ */
+export interface CatalogExtras {
+  season?: string
+  studio?: string
+  sub?: string
 }
 
 export interface SourceCard {
@@ -135,6 +152,9 @@ const EMPTY_FILTERS: CatalogFilters = {
   orders: [],
   statuses: [],
   kinds: [],
+  seasons: [],
+  studios: [],
+  subs: [],
 }
 
 const EMPTY_CATALOG_PAGE: CatalogPage = {
@@ -170,10 +190,12 @@ export function exploreCatalog(
   source: string,
   query: CatalogQuery,
   refresh?: boolean,
+  extras?: CatalogExtras | null,
 ): Promise<CatalogPage> {
   return ipcCall<CatalogPage>("explore_catalog", EMPTY_CATALOG_PAGE, {
     source,
     query,
+    extras: extras ?? null,
     refresh: refresh ?? null,
   })
 }

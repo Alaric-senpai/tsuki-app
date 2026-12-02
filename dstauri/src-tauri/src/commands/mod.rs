@@ -9,6 +9,7 @@ pub mod library;
 pub mod migrate;
 pub mod player;
 pub mod replacements;
+pub mod source_resolution;
 pub mod updates;
 pub mod watch_progress;
 pub mod youtube;

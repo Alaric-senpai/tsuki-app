@@ -1,0 +1,144 @@
+//! Background "check for updates" for library entries.
+//!
+//! Only entries the user opted into (`check_updates = 1`) and that carry a
+//! source page URL are re-checked. Nothing here downloads or adds episodes —
+//! the user decides what to pull in. Shared by the desktop app and the TUI.
+
+use std::collections::HashSet;
+
+use serde::Serialize;
+
+use crate::db::queries;
+use crate::error::AppError;
+use crate::media_ids::extract_video_id;
+use crate::sources::donghuastream::browse;
+use crate::state::AppState;
+
+/// Normalize a page URL for comparison: whitespace, trailing slash and case
+/// on the host do not make an episode new.
+fn canonical(raw: &str) -> String {
+    raw.trim().trim_end_matches('/').to_lowercase()
+}
+
+/// One entry's update check outcome.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeriesUpdate {
+    pub series_id: i64,
+    pub series_name: String,
+    /// Episodes on the source page that the library does not know about yet.
+    pub new_episodes: i64,
+    /// Set when the source page could not be read; the row is still returned so
+    /// the UI can explain why nothing was checked.
+    pub error: Option<String>,
+}
+
+/// Compare the remote episode list with the local catalog and record the count.
+async fn check_target(
+    state: &AppState,
+    target: &queries::SeriesUpdateTarget,
+    minutes: u32,
+) -> SeriesUpdate {
+    let mut outcome = SeriesUpdate {
+        series_id: target.id,
+        series_name: target.name.clone(),
+        new_episodes: 0,
+        error: None,
+    };
+
+    // Only DonghuaStream exposes a per-series episode list today, so a stored
+    // URL from any other source is skipped rather than guessed at.
+    if !target.source_key.is_empty() && !target.source_key.eq_ignore_ascii_case("donghuastream") {
+        outcome.error = Some(format!(
+            "{} is not supported for update checks yet.",
+            target.source_key
+        ));
+        return outcome;
+    }
+
+    match browse::series(&target.source_url, minutes, true).await {
+        Ok(remote) => {
+            // Compare full rows, not just hashed ids: the DonghuaStream media
+            // id hashes the whole URL, so a trailing slash or query change made
+            // an already-known episode look brand new.
+            match queries::list_episodes(state.db().pool(), target.id, None).await {
+                Ok(known) => {
+                    let known_urls: HashSet<String> =
+                        known.iter().map(|row| canonical(&row.url)).collect();
+                    let known_ids: HashSet<String> =
+                        known.iter().map(|row| extract_video_id(&row.url)).collect();
+                    let last_known_number = known
+                        .iter()
+                        .filter_map(|row| row.episode_number)
+                        .max()
+                        .unwrap_or(0);
+                    let new_episodes = remote
+                        .episodes
+                        .iter()
+                        .filter(|episode| {
+                            if known_urls.contains(&canonical(&episode.url)) {
+                                return false;
+                            }
+                            if known_ids.contains(&extract_video_id(&episode.url)) {
+                                return false;
+                            }
+                            !episode
+                                .episode_number
+                                .is_some_and(|number| number <= last_known_number)
+                        })
+                        .count() as i64;
+                    if let Err(error) =
+                        queries::record_update_check(state.db().pool(), target.id, new_episodes)
+                            .await
+                    {
+                        outcome.error = Some(error.message().to_string());
+                    } else {
+                        outcome.new_episodes = new_episodes;
+                    }
+                }
+                Err(error) => outcome.error = Some(error.message().to_string()),
+            }
+        }
+        Err(error) => outcome.error = Some(error.message().to_string()),
+    }
+    outcome
+}
+
+/// Re-check every library entry that is marked for update checks.
+pub async fn check_series_updates(state: &AppState) -> Result<Vec<SeriesUpdate>, AppError> {
+    let targets = queries::series_update_targets(state.db().pool()).await?;
+    let minutes = state.config()?.explore.cache_minutes;
+    let mut results = Vec::with_capacity(targets.len());
+    for target in targets {
+        results.push(check_target(state, &target, minutes).await);
+    }
+    Ok(results)
+}
+
+/// Re-check one series from its own detail page, regardless of the global
+/// update-check preference.
+pub async fn check_single_series_updates(
+    state: &AppState,
+    series_id: i64,
+) -> Result<SeriesUpdate, AppError> {
+    let target = queries::get_series_summary_by_id(state.db().pool(), series_id)
+        .await?
+        .ok_or_else(|| AppError::db("That series no longer exists."))?;
+    let full = queries::SeriesUpdateTarget {
+        id: target.id,
+        name: target.name,
+        source_key: target.source_key,
+        source_url: target.source_url,
+    };
+    let minutes = state.config()?.explore.cache_minutes;
+    Ok(check_target(state, &full, minutes).await)
+}
+
+/// Opt a library entry in or out of update checks.
+pub async fn set_series_check_updates(
+    state: &AppState,
+    id: i64,
+    enabled: bool,
+) -> Result<bool, AppError> {
+    queries::set_series_check_updates(state.db().pool(), id, enabled).await
+}

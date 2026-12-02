@@ -7,7 +7,6 @@ import { toast } from "sonner"
 import { PageHeader } from "@/components/common/page-header"
 import { StatusChip } from "@/components/common/status-chip"
 import { ConsoleDrawer } from "@/components/features/downloads/console-drawer"
-import { DiskUsageCard } from "@/components/features/downloads/disk-usage-card"
 import { EpisodeSections } from "@/components/features/downloads/episode-sections"
 import { LiveQueueSection } from "@/components/features/downloads/live-queue-section"
 import { SessionOverview } from "@/components/features/downloads/session-overview"
@@ -26,8 +25,6 @@ export default function DownloadsPage() {
   const stats = useLibraryStats()
   const notStarted = useRecentEpisodes("not_started", 50)
   const queued = useRecentEpisodes("queued", 50)
-  const failed = useRecentEpisodes("failed", 50)
-  const downloaded = useRecentEpisodes("downloaded", 50)
   const archive = useArchiveSync()
   const queue = useDownloadQueue()
   const [bulkBusy, setBulkBusy] = useState(false)
@@ -35,8 +32,6 @@ export default function DownloadsPage() {
   // The refresh callbacks are stable; the resource objects around them are not.
   const { refresh: refreshNotStarted } = notStarted
   const { refresh: refreshQueued } = queued
-  const { refresh: refreshFailed } = failed
-  const { refresh: refreshDownloaded } = downloaded
   const { refresh: refreshStats } = stats
 
   const rows = queue.rows
@@ -77,10 +72,8 @@ export default function DownloadsPage() {
   const refreshCatalog = useCallback(() => {
     refreshNotStarted()
     refreshQueued()
-    refreshFailed()
-    refreshDownloaded()
     refreshStats()
-  }, [refreshNotStarted, refreshQueued, refreshFailed, refreshDownloaded, refreshStats])
+  }, [refreshNotStarted, refreshQueued, refreshStats])
 
   // When a job reaches a terminal state the Rust worker has already written the
   // new status, so re-read the catalog lists to keep the counts honest.
@@ -95,16 +88,6 @@ export default function DownloadsPage() {
     }
     refreshCatalog()
   }, [settled, refreshCatalog])
-
-  const retry = (episodeId: number) => {
-    void queue
-      .start(episodeId)
-      .then(() => toast.success("Download restarted", { description: `Episode #${episodeId}` }))
-      .catch((error) => {
-        const message = error instanceof Error ? error.message : String(error)
-        toast.error("Could not restart download", { description: message })
-      })
-  }
 
   /** Queue a batch of episodes, then re-read the catalog lists. */
   const queueMany = useCallback(
@@ -248,18 +231,13 @@ export default function DownloadsPage() {
           unqueueCount={unqueueCount}
         />
 
-        <DiskUsageCard />
-
         <EpisodeSections
           notStarted={notStarted}
           queued={queued}
-          failed={failed}
-          downloaded={downloaded}
           bulkBusy={bulkBusy}
           onQueueMany={queueMany}
           onQueueAllNotStarted={queueAllNotStarted}
           onRemoveQueued={removeQueued}
-          onRetry={retry}
         />
       </div>
     </>

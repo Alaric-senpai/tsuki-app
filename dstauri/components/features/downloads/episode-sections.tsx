@@ -8,27 +8,21 @@ import type { useRecentEpisodes } from "@/hooks/use-library"
 
 type Episodes = ReturnType<typeof useRecentEpisodes>
 
-/** The four catalog-backed sections below the live queue. */
+/** The two catalog-backed sections below the live queue. */
 export function EpisodeSections({
   notStarted,
   queued,
-  failed,
-  downloaded,
   bulkBusy,
   onQueueMany,
   onQueueAllNotStarted,
   onRemoveQueued,
-  onRetry,
 }: {
   notStarted: Episodes
   queued: Episodes
-  failed: Episodes
-  downloaded: Episodes
   bulkBusy: boolean
   onQueueMany: (ids: number[]) => Promise<void>
   onQueueAllNotStarted: () => void
   onRemoveQueued: (id: number) => void
-  onRetry: (id: number) => void
 }) {
   return (
     <>
@@ -69,32 +63,6 @@ export function EpisodeSections({
         />
       </section>
 
-      <section className="space-y-3">
-        <SectionTitle>Needs attention</SectionTitle>
-        <EpisodeStatusTable
-          episodes={failed.data}
-          loading={failed.loading}
-          tone="error"
-          label="FAILED"
-          emptyTitle="No failed downloads"
-          emptyDescription="The retry budget has not been exhausted anywhere."
-          actionLabel="Retry"
-          onRetry={onRetry}
-        />
-      </section>
-
-      <section className="space-y-3">
-        <SectionTitle>Completed</SectionTitle>
-        <EpisodeStatusTable
-          episodes={downloaded.data}
-          loading={downloaded.loading}
-          tone="active"
-          label="DOWNLOADED"
-          emptyTitle="Nothing downloaded yet"
-          emptyDescription="Saved episodes will appear here."
-          watch
-        />
-      </section>
     </>
   )
 }

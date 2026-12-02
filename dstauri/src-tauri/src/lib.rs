@@ -1,17 +1,15 @@
 mod app_updater;
 mod commands;
-mod config;
-mod db;
-mod downloader;
-mod error;
 mod events;
-mod media_ids;
-mod migrate;
 mod network;
-mod replacement;
-mod sources;
-mod state;
-mod youtube;
+
+// Shared, UI-agnostic code lives in `tsuki-core` so `tsuki-cli` can link it
+// without pulling in Tauri, GTK or WebKit. Re-exporting keeps the existing
+// `crate::config::…`, `crate::db::…` paths throughout `src/**` working.
+pub use tsuki_core::{
+    actions, banners, config, db, downloader, error, explore, media_ids, migrate, replacement,
+    runtime, sources, state, updates, youtube,
+};
 
 use std::path::PathBuf;
 
@@ -242,9 +240,13 @@ pub fn run() {
                 .and_then(|value| value.parse::<usize>().ok())
                 .unwrap_or(3)
                 .clamp(1, 16);
+            // Let the shared queue spawn on Tauri's Tokio runtime instead of
+            // starting one of its own.
+            runtime::set_handle(tauri::async_runtime::handle().inner().clone());
+
             let downloads = DownloadManager::new(
                 db.pool().clone(),
-                app.handle().clone(),
+                std::sync::Arc::new(events::TauriEvents::new(app.handle().clone())),
                 data_dir.clone(),
                 concurrency,
             );
@@ -297,7 +299,7 @@ pub fn run() {
                             let source = source.to_string();
                             let id = id.to_string();
                             async move {
-                                commands::explore::remote_series(
+                                crate::explore::remote_series(
                                     &source,
                                     &id,
                                     cache_minutes,
@@ -359,6 +361,9 @@ pub fn run() {
             commands::replacements::list_replacement_options,
             commands::replacements::apply_replacement_option,
             commands::replacements::add_custom_replacement,
+            commands::source_resolution::resolve_series_sources,
+            commands::source_resolution::get_episode_sources,
+            commands::source_resolution::get_series_download_source,
             commands::downloads::set_background_downloads,
             network::network_status,
             commands::app_updater::check_app_update,
@@ -395,6 +400,7 @@ pub fn run() {
             commands::downloads::pause_downloads,
             commands::downloads::downloads_paused,
             commands::downloads::scan_disk_usage,
+            commands::downloads::scan_series_disk_usage,
             commands::downloads::update_ytdlp,
             commands::downloads::download_queue,
             commands::downloads::clear_download_queue,
@@ -411,6 +417,7 @@ pub fn run() {
             commands::explore::explore_series,
             commands::explore::import_source_series,
             commands::updates::check_series_updates,
+            commands::updates::check_single_series_updates,
             commands::updates::set_series_check_updates,
             commands::watch_progress::save_watch_progress,
             commands::watch_progress::get_watch_progress,

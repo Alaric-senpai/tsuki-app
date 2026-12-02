@@ -225,7 +225,13 @@ jobs:
         run: |
           $config = Get-Content "src-tauri/tauri.conf.json" | ConvertFrom-Json
           $metadata = cargo metadata --manifest-path "src-tauri/Cargo.toml" --no-deps --format-version 1 | ConvertFrom-Json
-          $binaryTarget = $metadata.packages[0].targets |
+          $appPackage = $metadata.packages |
+            Where-Object { $_.name -eq "tsuki" } |
+            Select-Object -First 1
+          if (-not $appPackage) {
+            throw "Could not find the Tauri app package in Cargo workspace metadata."
+          }
+          $binaryTarget = $appPackage.targets |
             Where-Object { $_.kind -contains "bin" } |
             Select-Object -First 1
 
