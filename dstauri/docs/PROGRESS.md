@@ -578,3 +578,18 @@ Full report: `reports/evaluation-2026-11-29.md` (repository root).
 **Known issues:** mirror alternatives are not exposed in the UI (ranked silent fallback only); `resolve_all()` exists but no caller uses it yet; the player was not exercised on a desktop compositor this session; the release workflow cannot be verified from a dev branch.
 
 **Open questions:** expose ranked "Alternative servers" for DonghuaStream episodes? Expand `NtoM` range labels into separate episodes? Should the CLI eventually cover the remaining sources?
+
+### 1.1.5 hotfix 1 — 2026-12-02
+
+**Bug:** the released desktop app aborted before the window loaded with
+`there is no reactor running, must be called from the context of a Tokio 1.x runtime`
+(`crates/tsuki-core/src/downloader/queue.rs:255`). `DownloadManager::new` used a bare
+`tokio::spawn`, but Tauri constructs it from the synchronous `setup` hook, where no runtime is current.
+The TUI never hit it because its `main` is `#[tokio::main]`.
+
+**Fix:** spawn the queue actor through `crate::runtime::spawn` (installed host handle → current runtime →
+crate fallback). Added `manager_constructs_without_a_current_runtime`, which builds the manager from a plain
+`#[test]` with a lazy SQLite pool, reproducing the startup condition.
+
+**Not shipped yet:** fix is on branch `1.1.5-hotfix.1`; merge and the manual `v1.1.5-hotfix.1` release are
+waiting on the user's go-ahead.
