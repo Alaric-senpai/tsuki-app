@@ -20,15 +20,35 @@ export interface ExploreFiltersState {
   order: string
   status: string
   kind: string
+  /** DonghuaStream-only advanced filters; ignored by other sources. */
+  season: string
+  studio: string
+  sub: string
   search: string
 }
 
 export function defaultFilters(): ExploreFiltersState {
-  return { genre: "", order: "", status: "", kind: "", search: "" }
+  return {
+    genre: "",
+    order: "",
+    status: "",
+    kind: "",
+    season: "",
+    studio: "",
+    sub: "",
+    search: "",
+  }
 }
 
-function SelectRow({
-  label,
+/** Prepend the "All" choice the site's checkbox groups do not include. */
+function withAll(
+  options: ReadonlyArray<{ value: string; label: string }>,
+): Array<{ value: string; label: string }> {
+  const rest = options.filter((option) => option.value !== "")
+  return rest.length === 0 ? [] : [{ value: "", label: "All" }, ...rest]
+}
+
+function SelectRow({  label,
   value,
   options,
   onChange,
@@ -82,6 +102,12 @@ export function FilterBar({
   // Genre chips: "All Genres" chip + one per remote genre
   const allGenres = catalogFilters?.genres ?? []
   const hasGenres = allGenres.length > 0
+
+  // DonghuaStream exposes season/studio/subtitle-track filters; other sources
+  // return empty lists, so the extra selects simply do not render.
+  const seasons = withAll(catalogFilters?.seasons ?? [])
+  const studios = withAll(catalogFilters?.studios ?? [])
+  const subs = withAll(catalogFilters?.subs ?? [])
 
   return (
     <div className="space-y-3">
@@ -145,6 +171,31 @@ export function FilterBar({
           ]}
           onChange={(v) => set({ kind: v })}
         />
+        {seasons.length > 1 ? (
+          <SelectRow
+            label="Season"
+            value={filters.season}
+            options={seasons}
+            onChange={(v) => set({ season: v })}
+          />
+        ) : null}
+        {studios.length > 1 ? (
+          <SelectRow
+            label="Studio"
+            value={filters.studio}
+            options={studios}
+            className="w-44"
+            onChange={(v) => set({ studio: v })}
+          />
+        ) : null}
+        {subs.length > 1 ? (
+          <SelectRow
+            label="Subtitles"
+            value={filters.sub}
+            options={subs}
+            onChange={(v) => set({ sub: v })}
+          />
+        ) : null}
 
         {/* Search */}
         <form

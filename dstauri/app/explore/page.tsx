@@ -20,7 +20,7 @@ import {
   useExploreSources,
 } from "@/hooks/use-explore"
 import { useYouTubeExplore } from "@/hooks/use-youtube"
-import type { CatalogQuery } from "@/lib/ipc/explore"
+import type { CatalogExtras, CatalogQuery } from "@/lib/ipc/explore"
 
 const DEFAULT_SOURCE = "donghuastream"
 
@@ -65,7 +65,18 @@ export default function ExplorePage() {
     page,
   ])
 
-  const catalog = useExploreCatalog(activeSource, query, catalogRefresh)
+  const extras = useMemo<CatalogExtras | undefined>(() => {
+    const searching = filters.search.trim().length > 0
+    if (searching) return undefined
+    if (!filters.season && !filters.studio && !filters.sub) return undefined
+    return {
+      season: filters.season || undefined,
+      studio: filters.studio || undefined,
+      sub: filters.sub || undefined,
+    }
+  }, [filters.search, filters.season, filters.studio, filters.sub])
+
+  const catalog = useExploreCatalog(activeSource, query, catalogRefresh, extras)
 
   const handleSync = useCallback(() => {
     setCatalogRefresh((n) => n + 1)
