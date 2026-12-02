@@ -1,0 +1,18 @@
+[package]
+name = "tsuki-cli"
+version = "1.1.5"
+description = "Tsuki TUI — a terminal front end for the same catalog, sources and download queue as the desktop app"
+authors = ["Alaric senpai"]
+edition = "2024"
+license = "MIT"
+
+[[bin]]
+name = "tsuki-cli"
+path = "src/main.rs"
+
+[dependencies]
+tsuki-core = { path = "../tsuki-core" }
+ratatui = "0.30"
+crossterm = "0.29"
+log = "0.4"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal"] }
