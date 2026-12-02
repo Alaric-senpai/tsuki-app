@@ -169,20 +169,19 @@ Design must include real states: loading (skeletons), empty, error (copyable), h
 ## 6. Architecture
 
 ```
-src-tauri/
-  migrations/                 # sqlx SQL migrations (0001_init.sql, …)
-  src/
-    main.rs / lib.rs          # builder, plugin + state registration
-    commands/                 # thin #[tauri::command] handlers, one file per domain
-    config.rs                 # JSON config, atomic write, schema versioning
-    db/                       # pool, models, queries (library, episodes, progress)
-    downloader/               # queue.rs (actor), ytdlp.rs, events.rs, archive.rs
-    sources/                  # animecube.rs, donghuastream.rs, resolver.rs
-    youtube.rs                # API client + disk cache
-    media_ids.rs
-    player/                   # engine glue, stream proxy (see §8)
-    error.rs                  # AppError (serde-serializable, user-friendly message + detail)
-src/
+dstauri/
+  src-tauri/                  # Cargo workspace: desktop shell + reusable core + terminal CLI
+    src/
+      main.rs / lib.rs        # Tauri builder, plugin/state registration, thin IPC adapters
+      commands/               # #[tauri::command] wrappers; domain logic belongs in tsuki-core
+      events.rs / network.rs  # Tauri event sink and desktop connectivity watcher
+    crates/
+      tsuki-core/
+        migrations/           # sqlx SQL migrations (shared by app and CLI)
+        src/                  # config, SQLite, downloader, sources, updates, actions, errors
+      tsuki-cli/
+        src/                  # ratatui terminal app; no Tauri/GTK/WebKit dependency
+    binaries/                 # target-suffixed yt-dlp, ffmpeg and tsuki-cli external bins
   app/                        # Next app router (routes only; no logic)
   components/
     ui/                       # shadcn primitives (CLI-managed)
@@ -218,7 +217,7 @@ src/
 - Engine: **SQLite via `sqlx`**, owned by Rust. File: `<app_data_dir>/tsuki.db`. Created and migrated automatically on first launch.
   The first-run PostgreSQL credentials prompt **no longer exists**.
 - Pragmas on connect: `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout`.
-- Schema is versioned with `sqlx::migrate!` in `src-tauri/migrations/`. Never edit an applied migration; add a new one.
+- Schema is versioned with `sqlx::migrate!` in `dstauri/src-tauri/crates/tsuki-core/migrations/`. Never edit an applied migration; add a new one.
 - **Read `legacy/db.py` and mirror its tables, columns and sync semantics** (series, episodes, status values, quality
   overrides, save folders). Translate types carefully: Postgres `SERIAL`/`TIMESTAMPTZ`/`BOOLEAN`/enums → SQLite
   `INTEGER PRIMARY KEY`, ISO-8601 `TEXT`, `INTEGER 0/1`, `TEXT CHECK(...)`.
@@ -343,8 +342,12 @@ Parsers (scrapers, yt-dlp progress, media IDs, archive tags) are pure functions 
 
 **TypeScript:** `strict` on, no `any`, no unused exports. `bun run lint`, `tsc --noEmit`, `vitest` for hooks and logic-bearing components.
 
-**Before declaring any task done**, run: `cargo clippy`, `cargo test`, `tsc --noEmit`, `bun run lint`, `bun run build` (static export must succeed).
-For UI tasks also compare against the Stitch screenshot. If the environment can't run a command (e.g. no desktop libs), say so explicitly. Never claim it passed.
+**Before declaring any task done**, the gates in `test.md` must be green: Rust `cargo fmt --all -- --check`,
+`cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`; frontend `bun run typecheck`,
+`bun run test`, `bun run lint`, `bun run build` (static export must succeed). **CI on the dev branch is the source of
+truth** (`test.md`): the dev machine is low on RAM, so `cargo build`/`clippy`/`test` and `bun run build` are skipped
+locally and verified on GitHub Actions. Cheap checks (fmt, typecheck, lint, vitest) may still be run locally first.
+For UI tasks also compare against the Stitch screenshot. If a gate could not run, say so explicitly. Never claim it passed.
 
 **Commits:** small, one concern each, conventional style (`feat(downloads): …`).
 
@@ -396,3 +399,7 @@ Each phase ends with a working, demoable app, not a half-wired branch.
 - [x] Streamplay — abandoned as a primary source. A background research task is cataloguing replacement sources for Streamplay-hosted episodes in `reports/source-fallback.md`; nothing from that research ships in 1.1.2.
 - [x] 1.1.3 source coverage — six additional live sources are being added under `src-tauri/src/sources/` (animecube.live, DongSub, LMAnime, WowtPix, Lucifer Donghua/Mister Donghua, AnimeXin). They are opt-in for Explore and are whitelisted for the background replacement worker; YouTube and Streamplay remain excluded from automatic replacement.
 - [ ] 1.1.4 streaming/unified resolver — research is recorded in `dstauri/docs/decisions/unified-registry.md` and `streaming-1.1.4.md`; it is deliberately not shipped in 1.1.3.
+- [x] 1.1.5 Tauri-free core — `dstauri/src-tauri` is a Cargo workspace: `tsuki-core` (config, SQLite, sources, downloader, updates) + `tsuki` (Tauri shell) + `tsuki-cli` (ratatui). The CLI links the core directly, ships as an `externalBin` sidecar, and runs on Termux. Decision: `dstauri/docs/decisions/terminal-cli-1.1.5.md`.
+- [x] 1.1.5 DonghuaStream upgrade — mirror list parsed from the page's `select.mirror` option payloads and ranked (Dailymotion → OK.RU → Rumble → Streamplay → direct links), silent fallback to the first working candidate; `EpisodeLabel` decision table for ranges/parts/movies; next links read from the page; season/studio/sub filters threaded to Explore. Research and fixtures: `dstauri/docs/decisions/donghuastream-1.1.5.md`.
+- [ ] Expose DonghuaStream alternatives in the UI — `resolve_all()` returns every ranked candidate but no caller uses it; today a dead mirror is skipped silently. Decide whether the player/series UI should offer a server picker.
+- [ ] Range labels (`539to540`, `486~490-Part2`) — currently one episode with `is_compilation=true`, matching the site (one video per range page). Revisit only if the site starts serving separate videos.

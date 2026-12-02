@@ -559,3 +559,20 @@ Full report: `reports/evaluation-2026-11-29.md` (repository root).
 **Known issues:** `react-player` retained (live `/stream` route); Semgrep YAML ruleset failed during evaluation; no desktop compositor/player runtime test performed.
 
 **Open questions:** should Streamplay options include any additional third-party resolver beyond YouTube; should the replaced episode auto-retry download after a user pick (currently status resets to `not_started`).
+
+## 1.1.5 implementation session — 2026-12-01 → 2026-12-02
+
+**Done:**
+
+- **`tsuki-core` workspace.** `config`, `db`, `downloader`, `sources`, `youtube`, `updates`, `actions`, `network` and `error` moved into `src-tauri/crates/tsuki-core` with the sqlx migrations. The Tauri crate keeps `#[tauri::command]` wrappers, `TauriEvents`/`NoopEvents` over the shared `DownloadEvents` seam, and the desktop connectivity watcher. Existing `crate::…` paths still resolve through re-exports.
+- **`tsuki-cli` TUI.** Full rewrite of the presentation layer: one frame per screen (identity + tabs, working pane, status line, width-aware hints), overlays for help/confirm/prompt, per-level toast expiry, `/` filters for Library and Series, `q`/`Esc` back-and-quit ladder. Explore is DonghuaStream-only by design. `NO_COLOR` and `TSUKI_ASCII` are honoured; the layout floor is 60×16.
+- **CLI packaging.** `scripts/build-cli-sidecar.sh` builds `binaries/tsuki-cli-<triple>`; `tauri.conf.json` bundles it via `externalBin`, and `bun run cli` runs the binary directly without Tauri.
+- **DonghuaStream upgrade.** Mirror list parsed from `select.mirror` option payloads (base64, unpadded, protocol-relative, notice-only options), ranked candidates, canonical page URLs, `PageState` pagination from real next links, `EpisodeLabel` decision table (ranges, parts, `Full`, `4K` regression), and `CatalogExtras { season, studio, sub }` with `catalog_with()` / `catalog_url_with()`. 14 captured fixtures live in `src-tauri/tests/fixtures/donghuastream/`.
+- **Frontend wiring.** `lib/ipc/explore.ts`, `useExplore` and the Explore filter bar pass the new filters; an "All" entry is prepended in the UI because the Rust model has no empty-string option.
+- **CI.** Tests builds the TUI sidecar before any cargo step and gates the whole workspace (`--workspace` on clippy and test). `release.yml` selects the `tsuki` package from workspace metadata instead of `packages[0]`.
+
+**Gates:** run on GitHub Actions per `test.md` (dev branches are the source of truth). Local, non-build checks: `cargo fmt --all -- --check` clean, `bun run typecheck` clean, `bun run lint` clean, `bun run test` 8 files / 47 tests passed. `cargo clippy`, `cargo test` and `bun run build` are intentionally not run locally (low-RAM dev machine) — see the CI run for this branch.
+
+**Known issues:** mirror alternatives are not exposed in the UI (ranked silent fallback only); `resolve_all()` exists but no caller uses it yet; the player was not exercised on a desktop compositor this session; the release workflow cannot be verified from a dev branch.
+
+**Open questions:** expose ranked "Alternative servers" for DonghuaStream episodes? Expand `NtoM` range labels into separate episodes? Should the CLI eventually cover the remaining sources?
