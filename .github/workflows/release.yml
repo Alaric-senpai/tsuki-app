@@ -185,6 +185,10 @@ jobs:
 
       - name: Read release notes
         id: notes
+        # The heredoc is bash; on Windows the default shell is pwsh, which
+        # silently produced an empty `body` and made the Windows job overwrite
+        # the release notes with only the static trailer.
+        shell: bash
         run: |
           {
             echo "body<<CHANGELOG_EOF"
