@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use crossterm::event::{self, Event as TermEvent, KeyEvent, KeyEventKind};
+use crossterm::event::{self, Event as TermEvent, KeyEvent, KeyEventKind, MouseEvent};
 use tokio::sync::mpsc;
 
 use tsuki_core::config::Config;
@@ -56,6 +56,7 @@ pub enum Msg {
 #[derive(Debug)]
 pub enum Event {
     Input(KeyEvent),
+    Mouse(MouseEvent),
     Tick,
     Message(Msg),
 }
@@ -74,13 +75,21 @@ impl InputTask {
         let handle = std::thread::spawn(move || {
             while !flag.load(Ordering::Relaxed) {
                 match event::poll(Duration::from_millis(120)) {
-                    Ok(true) => {
-                        if let Ok(TermEvent::Key(key)) = event::read()
-                            && key.kind == KeyEventKind::Press
-                        {
+                    Ok(true) => match event::read() {
+                        Ok(TermEvent::Key(key)) if key.kind == KeyEventKind::Press => {
                             let _ = tx.send(Event::Input(key));
                         }
-                    }
+                        Ok(TermEvent::Mouse(mouse)) => {
+                            let _ = tx.send(Event::Mouse(mouse));
+                        }
+                        Ok(_) => {}
+                        Err(error) => {
+                            let _ = tx.send(Event::Message(Msg::Error(format!(
+                                "terminal input failed: {error}"
+                            ))));
+                            break;
+                        }
+                    },
                     Ok(false) => continue,
                     Err(error) => {
                         let _ = tx.send(Event::Message(Msg::Error(format!(
@@ -147,6 +156,15 @@ impl EventLoop {
             };
             match event {
                 Event::Input(key) => self.app.on_key(key),
+                Event::Mouse(mouse) => {
+                    let size = terminal
+                        .size()
+                        .map_err(|error| format!("could not read the terminal size: {error}"))?;
+                    self.app.on_mouse(
+                        mouse,
+                        ratatui::layout::Rect::new(0, 0, size.width, size.height),
+                    );
+                }
                 Event::Tick => self.app.on_tick(),
                 Event::Message(message) => self.app.on_message(message),
             }

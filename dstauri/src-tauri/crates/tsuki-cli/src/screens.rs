@@ -1,15 +1,18 @@
 //! Screen rendering for `tsuki-cli`.
 //!
-//! One frame, four bands: identity + tabs, the working pane, a status line, and
-//! width-aware key hints. Every screen uses the same primitives from
-//! [`crate::widgets`], so the UI reads as one product rather than six tools.
-//! Panes never nest borders; selection is always reverse video.
+//! One shell for every screen: brand and rule, a navigation rail (a tab strip
+//! when the terminal is narrow), the working pane, a contextual inspector, a
+//! status line, and width-aware key hints. Screens fill the working pane and
+//! never draw their own chrome.
+//!
+//! Every frame records its clickable regions into [`Geometry`]; pointer input
+//! reads that record, so pixels and hit-testing cannot drift apart.
 
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Cell, Clear, List, ListItem, Paragraph, Row, Table, Wrap};
+use ratatui::widgets::{Block, Borders, Cell, Clear, List, ListItem, Paragraph, Row, Table, Wrap};
 
 use tsuki_core::db::models::{Episode, SeriesSummary};
 use tsuki_core::sources::browse::{SourceCard, SourceEpisode, SourceSeries};
@@ -17,49 +20,65 @@ use tsuki_core::sources::browse::{SourceCard, SourceEpisode, SourceSeries};
 use crate::app::{App, Screen};
 use crate::events::Level;
 use crate::format;
-use crate::theme::Theme;
+use crate::layout::{self, Geometry, Shell};
+use crate::theme::{self, Theme};
 use crate::widgets;
-
-/// Below this the layout cannot stay truthful, so we say so instead of drawing
-/// a broken frame.
-const MIN_WIDTH: u16 = 60;
-const MIN_HEIGHT: u16 = 16;
 
 pub fn render(app: &App, frame: &mut Frame<'_>) {
     let area = frame.area();
-    if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
+    if area.width < layout::MIN_WIDTH || area.height < layout::MIN_HEIGHT {
+        app.geometry.replace(Geometry::default());
         render_too_small(area, frame);
         return;
     }
-    let chunks = Layout::vertical([
-        Constraint::Length(3),
-        Constraint::Min(6),
-        Constraint::Length(1),
-        Constraint::Length(1),
-    ])
-    .split(area);
 
-    render_header(app, frame, chunks[0]);
+    let shell = layout::shell(area);
+    let mut geometry = Geometry {
+        nav: shell.nav_items.clone(),
+        ..Geometry::default()
+    };
+
+    render_brand(app, frame, shell.brand);
+    render_rule(frame, shell.rule);
+    render_nav(app, frame, &shell);
+
     match app.screen {
-        Screen::Library => render_library(app, frame, chunks[1]),
-        Screen::Series => render_series(app, frame, chunks[1]),
-        Screen::Explore => render_explore(app, frame, chunks[1]),
-        Screen::Downloads => render_downloads(app, frame, chunks[1]),
-        Screen::Settings => render_settings(app, frame, chunks[1]),
-        Screen::Console => render_console(app, frame, chunks[1]),
+        Screen::Library => render_library(app, frame, shell.body, &mut geometry),
+        Screen::Series => render_series(app, frame, shell.body, &mut geometry),
+        Screen::Explore => render_explore(app, frame, shell.body, &mut geometry),
+        Screen::Downloads => render_downloads(app, frame, shell.body, &mut geometry),
+        Screen::Settings => render_settings(app, frame, shell.body, &mut geometry),
+        Screen::Console => render_console(app, frame, shell.body),
     }
-    render_status(app, frame, chunks[2]);
-    render_footer(app, frame, chunks[3]);
+
+    if let Some(rect) = shell.inspector {
+        render_inspector(app, frame, rect, &mut geometry);
+    } else if app.chooser.is_some() {
+        let height = app
+            .chooser
+            .as_ref()
+            .map_or(16, |chooser| (chooser.items.len() as u16 + 6).min(24));
+        let rect = centered(area, 48, height);
+        frame.render_widget(Clear, rect);
+        render_chooser(app, frame, rect, &mut geometry);
+    }
+
+    render_status(app, frame, shell.status);
+    render_footer(app, frame, shell.footer);
 
     if app.help {
-        render_help(frame, centered(area, 92, 26));
+        let rect = centered(area, 94, 28);
+        geometry.help = Some(rect);
+        render_help(frame, rect);
     }
     if let Some(confirm) = &app.confirm {
-        render_confirm(frame, centered(area, 64, 6), &confirm.text);
+        render_confirm(frame, centered(area, 64, 7), &confirm.text, &mut geometry);
     }
     if let Some(prompt) = &app.prompt {
         render_prompt(frame, centered(area, 64, 6), &prompt.label, &prompt.value);
     }
+
+    app.geometry.replace(geometry);
 }
 
 fn render_too_small(area: Rect, frame: &mut Frame<'_>) {
@@ -68,7 +87,9 @@ fn render_too_small(area: Rect, frame: &mut Frame<'_>) {
         Line::from(Span::styled("Terminal too small", Theme::warn())),
         Line::from(""),
         Line::from(format!(
-            "Tsuki needs at least {MIN_WIDTH} × {MIN_HEIGHT} cells."
+            "Tsuki needs at least {} × {} cells.",
+            layout::MIN_WIDTH,
+            layout::MIN_HEIGHT
         )),
         Line::from(Span::styled("Resize the window — q quits.", Theme::muted())),
     ];
@@ -80,86 +101,118 @@ fn render_too_small(area: Rect, frame: &mut Frame<'_>) {
     );
 }
 
-fn render_header(app: &App, frame: &mut Frame<'_>, area: Rect) {
-    let block = ratatui::widgets::Block::new()
-        .borders(ratatui::widgets::Borders::BOTTOM)
-        .border_type(widgets::border_type())
-        .border_style(Theme::border());
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-    let rows = Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).split(inner);
+// ── Shell chrome ─────────────────────────────────────────────────────────────
 
-    let mut right = format!("v{}", env!("CARGO_PKG_VERSION"));
-    if let Some(stats) = &app.stats {
+fn render_brand(app: &App, frame: &mut Frame<'_>, area: Rect) {
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled(" Tsuki", Theme::title()),
+            Span::styled(format!("  v{}", env!("CARGO_PKG_VERSION")), Theme::muted()),
+        ])),
+        area,
+    );
+
+    let mut right = String::new();
+    if area.width >= 104
+        && let Some(stats) = &app.stats
+    {
         right = format!(
-            "{} series · {} episodes · {} downloaded   {right}",
+            "{} series · {} episodes · {} downloaded",
             format::count(stats.series_count),
             format::count(stats.episode_count),
             format::count(stats.downloaded_count),
         );
     }
-    let right_width = if area.width >= 104 {
-        (right.chars().count() as u16).min(area.width / 2) + 1
-    } else {
-        0
-    };
-    let top =
-        Layout::horizontal([Constraint::Fill(1), Constraint::Length(right_width)]).split(rows[0]);
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled(" Tsuki", Theme::title()),
-            Span::styled("  Donghua stream & downloads", Theme::muted()),
-        ])),
-        top[0],
-    );
-    if right_width > 0 {
+    let pill = queue_pill(app);
+    if !pill.is_empty() {
+        if !right.is_empty() {
+            right.push_str("   ");
+        }
+        right.push_str(&pill);
+    }
+    if !right.is_empty() {
         frame.render_widget(
             Paragraph::new(
                 Line::from(Span::styled(right, Theme::muted())).alignment(Alignment::Right),
             ),
-            top[1],
-        );
-    }
-
-    let tabs: Vec<Span<'static>> = Screen::ALL
-        .iter()
-        .enumerate()
-        .map(|(index, screen)| {
-            let label = format!(" {} {} ", index + 1, screen.label());
-            if *screen == app.screen {
-                Span::styled(
-                    label,
-                    Theme::title()
-                        .add_modifier(Modifier::UNDERLINED)
-                        .add_modifier(Modifier::REVERSED),
-                )
-            } else {
-                Span::styled(label, Theme::muted())
-            }
-        })
-        .collect();
-    let queue_right = queue_pill(app);
-    let queue_width = if queue_right.is_empty() || area.width < 92 {
-        0
-    } else {
-        queue_right.chars().count() as u16 + 1
-    };
-    let bottom =
-        Layout::horizontal([Constraint::Fill(1), Constraint::Length(queue_width)]).split(rows[1]);
-    let mut tab_spans = vec![Span::raw(" ")];
-    tab_spans.extend(tabs);
-    frame.render_widget(Paragraph::new(Line::from(tab_spans)), bottom[0]);
-    if queue_width > 0 {
-        frame.render_widget(
-            Paragraph::new(
-                Line::from(Span::styled(queue_right, Theme::muted())).alignment(Alignment::Right),
-            ),
-            bottom[1],
+            area,
         );
     }
 }
 
-/// Live queue telemetry shown in the header, so it is visible on every screen.
+fn render_rule(frame: &mut Frame<'_>, area: Rect) {
+    let glyph = if theme::ascii() { "-" } else { "─" };
+    let line = glyph.repeat(area.width as usize);
+    frame.render_widget(Paragraph::new(Span::styled(line, Theme::border())), area);
+}
+
+fn render_nav(app: &App, frame: &mut Frame<'_>, shell: &Shell) {
+    if shell.rail {
+        frame.render_widget(
+            Block::new()
+                .borders(Borders::RIGHT)
+                .border_type(widgets::border_type())
+                .border_style(Theme::border()),
+            shell.nav,
+        );
+        for (screen, rect) in &shell.nav_items {
+            let active = *screen == app.screen;
+            let width = rect.width.saturating_sub(1) as usize;
+            let count = nav_count(app, *screen);
+            let count_width = count.as_ref().map_or(0, |text| text.chars().count() + 1);
+            let mut spans = vec![Span::styled(
+                format::pad(
+                    &format!(" {}", screen.label()),
+                    width.saturating_sub(count_width),
+                ),
+                if active {
+                    Theme::selected()
+                } else {
+                    Theme::text()
+                },
+            )];
+            if let Some(count) = count {
+                spans.push(Span::styled(
+                    format!("{count} "),
+                    if active {
+                        Theme::selected()
+                    } else {
+                        Theme::muted()
+                    },
+                ));
+            }
+            frame.render_widget(Paragraph::new(Line::from(spans)), *rect);
+        }
+        return;
+    }
+
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    for (screen, rect) in &shell.nav_items {
+        let active = *screen == app.screen;
+        let width = rect.width as usize;
+        let label = format::truncate(screen.label(), width.saturating_sub(1));
+        spans.push(Span::styled(
+            format::pad(&format!(" {label}"), width),
+            if active {
+                Theme::selected()
+            } else {
+                Theme::muted()
+            },
+        ));
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)), shell.nav);
+}
+
+fn nav_count(app: &App, screen: Screen) -> Option<String> {
+    match screen {
+        Screen::Library if !app.library.is_empty() => Some(format::count(app.library.len() as i64)),
+        Screen::Series if app.series_id.is_some() => Some(format::count(app.episodes.len() as i64)),
+        Screen::Downloads if !app.queue.is_empty() => Some(format::count(app.queue.len() as i64)),
+        _ => None,
+    }
+}
+
+/// Live queue telemetry shown in the brand row, so it is visible everywhere.
 fn queue_pill(app: &App) -> String {
     let active = app
         .queue
@@ -169,20 +222,19 @@ fn queue_pill(app: &App) -> String {
     let speed: f64 = app.queue.values().map(|row| row.speed_bps).sum();
     match (active, speed > 0.5) {
         (0, _) => String::new(),
-        (count, true) => format!("{count} active · {} ", format::speed(speed)),
-        (count, false) => format!("{count} active "),
+        (count, true) => format!("{count} active · {}", format::speed(speed)),
+        (count, false) => format!("{count} active"),
     }
 }
 
 fn render_status(app: &App, frame: &mut Frame<'_>, area: Rect) {
     if let Some((level, message, _)) = &app.toast {
-        let mut spans = vec![widgets::message(*level, message)];
+        let mut line = widgets::message(*level, message);
         if matches!(level, Level::Error | Level::Warn) {
-            spans[0]
-                .spans
+            line.spans
                 .push(Span::styled("  ·  Esc dismiss", Theme::muted()));
         }
-        frame.render_widget(Paragraph::new(spans), area);
+        frame.render_widget(Paragraph::new(line), area);
         return;
     }
     frame.render_widget(
@@ -198,7 +250,7 @@ fn idle_status(app: &App) -> String {
     match app.screen {
         Screen::Library => {
             if app.library_filter.is_empty() {
-                " Ready · Enter opens a series · / filters".to_string()
+                " Ready · Enter opens · click a row".to_string()
             } else {
                 format!(
                     " filter “{}” · {} of {} series · Esc clears",
@@ -227,7 +279,7 @@ fn idle_status(app: &App) -> String {
         }
         Screen::Explore => {
             if app.remote.is_some() {
-                " Space marks episodes · a adds the series · Esc goes back".to_string()
+                " Space marks · a adds · e appends to a library series".to_string()
             } else if let Some(page) = &app.explore {
                 format!(
                     " page {} · {} results{}",
@@ -280,61 +332,44 @@ fn render_footer(app: &App, frame: &mut Frame<'_>, area: Rect) {
             ("Enter", "open"),
             ("/", "filter"),
             ("a", "explore"),
-            ("m", "new series"),
-            ("s", "sync"),
-            ("u", "updates"),
-            ("d", "delete"),
-            ("?", "help"),
+            ("m", "new"),
+            ("?", "keys"),
         ],
         Screen::Series => &[
             ("Space", "mark"),
             ("d", "download"),
-            ("a", "mark all"),
-            ("n", "clear"),
-            ("/", "filter"),
             ("i", "add URL"),
-            ("p", "resolve"),
-            ("Esc", "back"),
-            ("?", "help"),
+            ("/", "filter"),
+            ("?", "keys"),
         ],
         Screen::Explore if app.remote.is_some() => &[
             ("Space", "mark"),
-            ("a", "add series"),
-            ("d", "add + download"),
+            ("a", "add"),
             ("e", "append"),
-            ("E", "append + download"),
             ("Esc", "back"),
-            ("?", "help"),
+            ("?", "keys"),
         ],
         Screen::Explore => &[
-            ("/", "search"),
             ("Enter", "open"),
-            ("n/p", "page"),
-            ("o", "sort"),
+            ("/", "search"),
             ("g", "genre"),
-            ("s", "status"),
-            ("t", "type"),
-            ("y", "season"),
-            ("u", "studio"),
-            ("v", "subtitles"),
-            ("?", "help"),
+            ("o", "sort"),
+            ("n", "page"),
+            ("?", "keys"),
         ],
         Screen::Downloads => &[
-            ("Space", "pause/resume"),
+            ("Space", "pause"),
             ("l", "console"),
-            ("p/r", "one job"),
-            ("c/x", "cancel/remove"),
-            ("[ ]", "reorder"),
+            ("c", "cancel"),
             ("+/-", "workers"),
-            ("?", "help"),
+            ("?", "keys"),
         ],
-        Screen::Settings => &[("Enter", "edit"), ("r", "reload"), ("?", "help")],
+        Screen::Settings => &[("Enter", "edit"), ("r", "reload"), ("?", "keys")],
         Screen::Console => &[
             ("↑↓", "scroll"),
-            ("PgUp/PgDn", "page"),
             ("End", "follow"),
-            ("Esc", "downloads"),
-            ("?", "help"),
+            ("Esc", "back"),
+            ("?", "keys"),
         ],
     };
     widgets::hints(hints, area, frame);
@@ -342,15 +377,7 @@ fn render_footer(app: &App, frame: &mut Frame<'_>, area: Rect) {
 
 // ── Library ──────────────────────────────────────────────────────────────────
 
-fn render_library(app: &App, frame: &mut Frame<'_>, area: Rect) {
-    let split = area.width >= 112;
-    let panes = if split {
-        Layout::horizontal([Constraint::Fill(3), Constraint::Length(40)]).split(area)
-    } else {
-        Layout::horizontal([Constraint::Fill(1)]).split(area)
-    };
-    let list_area = panes[0];
-
+fn render_library(app: &App, frame: &mut Frame<'_>, area: Rect, geometry: &mut Geometry) {
     let title = if app.library_filter.trim().is_empty() {
         "Library".to_string()
     } else {
@@ -374,44 +401,52 @@ fn render_library(app: &App, frame: &mut Frame<'_>, area: Rect) {
                 "Esc clears the filter · / edits it",
             )
         };
-        frame.render_widget(empty_state(headline, hint, block), list_area);
-    } else {
-        let inner_height = list_area.height.saturating_sub(3) as usize;
-        let (start, end) = widgets::window(app.library_sel, app.library_view.len(), inner_height);
-        let narrow = area.width < 84;
-        let mut rows = Vec::with_capacity(end - start);
-        for (offset, view_index) in (start..end).enumerate() {
-            let Some(series) = app
-                .library_view
-                .get(view_index)
-                .and_then(|index| app.library.get(*index))
-            else {
-                continue;
-            };
-            let selected = start + offset == app.library_sel;
-            rows.push(library_row(series, selected, narrow));
-        }
-        let mut widths = vec![Constraint::Fill(1), Constraint::Length(9)];
-        let mut header = vec![
-            header_cell("Series", Alignment::Left),
-            header_cell("Episodes", Alignment::Right),
-        ];
-        if !narrow {
-            widths.push(Constraint::Length(7));
-            widths.push(Constraint::Length(7));
-            header.push(header_cell("Queued", Alignment::Right));
-            header.push(header_cell("Failed", Alignment::Right));
-        }
-        let table = Table::new(rows, widths)
-            .header(Row::new(header))
-            .column_spacing(2)
-            .block(block);
-        frame.render_widget(table, list_area);
+        frame.render_widget(empty_state(headline, hint, block), area);
+        return;
     }
 
-    if split {
-        render_library_preview(app, frame, panes[1]);
+    let inner_height = area.height.saturating_sub(3) as usize;
+    let (start, end) = widgets::window(app.library_sel, app.library_view.len(), inner_height);
+    let narrow = area.width < 56;
+    let mut rows = Vec::with_capacity(end - start);
+    for (offset, view_index) in (start..end).enumerate() {
+        let Some(series) = app
+            .library_view
+            .get(view_index)
+            .and_then(|index| app.library.get(*index))
+        else {
+            continue;
+        };
+        rows.push(library_row(
+            series,
+            start + offset == app.library_sel,
+            narrow,
+        ));
     }
+
+    let mut widths = vec![Constraint::Fill(1), Constraint::Length(9)];
+    let mut header = vec![
+        header_cell("Series", Alignment::Left),
+        header_cell("Episodes", Alignment::Right),
+    ];
+    if !narrow {
+        widths.push(Constraint::Length(7));
+        widths.push(Constraint::Length(7));
+        header.push(header_cell("Queued", Alignment::Right));
+        header.push(header_cell("Failed", Alignment::Right));
+    }
+
+    geometry.rows = Some(layout::table_rows(
+        &block,
+        area,
+        start,
+        app.library_view.len(),
+    ));
+    let table = Table::new(rows, widths)
+        .header(Row::new(header))
+        .column_spacing(2)
+        .block(block);
+    frame.render_widget(table, area);
 }
 
 fn library_row(series: &SeriesSummary, selected: bool, narrow: bool) -> Row<'static> {
@@ -438,81 +473,16 @@ fn library_row(series: &SeriesSummary, selected: bool, narrow: bool) -> Row<'sta
             .alignment(Alignment::Right),
         ));
     }
-    let row = Row::new(cells);
-    row.style(if selected {
+    Row::new(cells).style(if selected {
         Theme::selected()
     } else {
         Theme::text()
     })
 }
 
-fn render_library_preview(app: &App, frame: &mut Frame<'_>, area: Rect) {
-    let block = widgets::panel("Selected series", false);
-    let Some(series) = app.selected_series() else {
-        frame.render_widget(
-            Paragraph::new(Span::styled("Nothing selected", Theme::muted())).block(block),
-            area,
-        );
-        return;
-    };
-    let mut lines = vec![
-        Line::from(Span::styled(series.name.clone(), Theme::title())),
-        Line::from(""),
-        kv(
-            "Downloaded",
-            &format!("{} / {}", series.downloaded_episodes, series.total_episodes),
-        ),
-        kv("Queued", &format::count(series.queued_episodes)),
-        kv(
-            "Failed",
-            &if series.failed_episodes > 0 {
-                format::count(series.failed_episodes)
-            } else {
-                "none".to_string()
-            },
-        ),
-        kv(
-            "Source",
-            if series.source_key.is_empty() {
-                "manual"
-            } else {
-                &series.source_key
-            },
-        ),
-        Line::from(""),
-        kv(
-            "Folder",
-            &format::truncate(&series.save_dir, (area.width as usize).saturating_sub(10)),
-        ),
-    ];
-    if series.update_count > 0 {
-        lines.push(Line::from(""));
-        lines.push(Line::from(Span::styled(
-            format!("{} new episode(s) available", series.update_count),
-            Theme::good(),
-        )));
-    }
-    lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled(
-        "Enter opens the episode list",
-        Theme::muted(),
-    )));
-    frame.render_widget(
-        Paragraph::new(lines).block(block).wrap(Wrap { trim: true }),
-        area,
-    );
-}
-
 // ── Series ───────────────────────────────────────────────────────────────────
 
-fn render_series(app: &App, frame: &mut Frame<'_>, area: Rect) {
-    let split = area.width >= 120;
-    let panes = if split {
-        Layout::horizontal([Constraint::Fill(3), Constraint::Length(38)]).split(area)
-    } else {
-        Layout::horizontal([Constraint::Fill(1)]).split(area)
-    };
-    let list_area = panes[0];
+fn render_series(app: &App, frame: &mut Frame<'_>, area: Rect, geometry: &mut Geometry) {
     let series = app.library.iter().find(|row| Some(row.id) == app.series_id);
     let title = series
         .map(|row| format!("Series · {}", row.name))
@@ -543,13 +513,13 @@ fn render_series(app: &App, frame: &mut Frame<'_>, area: Rect) {
                 "Esc clears the filter · / edits it",
             )
         };
-        frame.render_widget(empty_state(headline, hint, block), list_area);
+        frame.render_widget(empty_state(headline, hint, block), area);
         return;
     }
 
-    let inner_height = list_area.height.saturating_sub(3) as usize;
+    let inner_height = area.height.saturating_sub(3) as usize;
     let (start, end) = widgets::window(app.episode_sel, app.episode_view.len(), inner_height);
-    let show_date = area.width >= 96;
+    let show_status = area.width >= 64;
     let mut rows = Vec::with_capacity(end - start);
     for (offset, view_index) in (start..end).enumerate() {
         let Some(episode) = app
@@ -563,9 +533,10 @@ fn render_series(app: &App, frame: &mut Frame<'_>, area: Rect) {
             episode,
             start + offset == app.episode_sel,
             app.marked.contains(&episode.id),
-            show_date,
+            show_status,
         ));
     }
+
     let mut widths = vec![
         Constraint::Length(3),
         Constraint::Length(8),
@@ -576,22 +547,25 @@ fn render_series(app: &App, frame: &mut Frame<'_>, area: Rect) {
         header_cell("Episode", Alignment::Right),
         header_cell("Title", Alignment::Left),
     ];
-    if show_date {
+    if show_status {
         widths.push(Constraint::Length(11));
         header.push(header_cell("Status", Alignment::Left));
     }
+
+    geometry.rows = Some(layout::table_rows(
+        &block,
+        area,
+        start,
+        app.episode_view.len(),
+    ));
     let table = Table::new(rows, widths)
         .header(Row::new(header))
         .column_spacing(2)
         .block(block);
-    frame.render_widget(table, list_area);
-
-    if split {
-        render_episode_preview(app, frame, panes[1]);
-    }
+    frame.render_widget(table, area);
 }
 
-fn episode_row(episode: &Episode, selected: bool, marked: bool, show_date: bool) -> Row<'static> {
+fn episode_row(episode: &Episode, selected: bool, marked: bool, show_status: bool) -> Row<'static> {
     let number = episode
         .episode_number
         .map_or_else(|| "—".to_string(), |number| number.to_string());
@@ -603,62 +577,27 @@ fn episode_row(episode: &Episode, selected: bool, marked: bool, show_date: bool)
         Cell::from(Text::from(number).alignment(Alignment::Right)),
         Cell::from(Span::styled(episode.title.clone(), Theme::text())),
     ];
-    if show_date {
+    if show_status {
         cells.push(Cell::from(Span::styled(
             widgets::display_state(&episode.status),
             Theme::state(&episode.status),
         )));
     }
-    let row = Row::new(cells);
-    row.style(if selected {
+    Row::new(cells).style(if selected {
         Theme::selected()
     } else {
         Theme::text()
     })
 }
 
-fn render_episode_preview(app: &App, frame: &mut Frame<'_>, area: Rect) {
-    let block = widgets::panel("Selected episode", false);
-    let Some(episode) = app.selected_episode() else {
-        frame.render_widget(
-            Paragraph::new(Span::styled("Nothing selected", Theme::muted())).block(block),
-            area,
-        );
-        return;
-    };
-    let mut lines = vec![
-        Line::from(Span::styled(episode.title.clone(), Theme::title())),
-        Line::from(""),
-        kv(
-            "Episode",
-            &episode
-                .episode_number
-                .map_or_else(|| "—".to_string(), |number| number.to_string()),
-        ),
-        kv("Status", &widgets::display_state(&episode.status)),
-    ];
-    if let Some(downloaded) = &episode.downloaded_at {
-        lines.push(kv("Downloaded", downloaded));
-    }
-    lines.push(kv("Video id", &format::truncate(&episode.video_id, 34)));
-    lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled(
-        format::truncate(&episode.url, (area.width as usize).saturating_sub(8)),
-        Theme::muted(),
-    )));
-    frame.render_widget(
-        Paragraph::new(lines).block(block).wrap(Wrap { trim: true }),
-        area,
-    );
-}
-
 // ── Explore ──────────────────────────────────────────────────────────────────
 
-fn render_explore(app: &App, frame: &mut Frame<'_>, area: Rect) {
+fn render_explore(app: &App, frame: &mut Frame<'_>, area: Rect, geometry: &mut Geometry) {
     if let Some(remote) = &app.remote {
-        render_remote_series(app, frame, area, remote);
+        render_remote_series(app, frame, area, geometry, remote);
         return;
     }
+
     let chunks = Layout::vertical([Constraint::Length(1), Constraint::Min(4)]).split(area);
     frame.render_widget(Paragraph::new(filter_strip(app)), chunks[0]);
 
@@ -699,11 +638,12 @@ fn render_explore(app: &App, frame: &mut Frame<'_>, area: Rect) {
 
     let inner_height = chunks[1].height.saturating_sub(3) as usize;
     let (start, end) = widgets::window(app.explore_sel, page.cards.len(), inner_height);
-    let show_type = chunks[1].width >= 84;
+    let show_type = chunks[1].width >= 64;
     let mut rows = Vec::with_capacity(end - start);
     for (offset, card) in page.cards[start..end].iter().enumerate() {
         rows.push(card_row(card, start + offset == app.explore_sel, show_type));
     }
+
     let mut widths = vec![Constraint::Fill(1), Constraint::Length(12)];
     let mut header = vec![
         header_cell("Series", Alignment::Left),
@@ -713,6 +653,13 @@ fn render_explore(app: &App, frame: &mut Frame<'_>, area: Rect) {
         widths.push(Constraint::Length(12));
         header.push(header_cell("Type", Alignment::Left));
     }
+
+    geometry.rows = Some(layout::table_rows(
+        &block,
+        chunks[1],
+        start,
+        page.cards.len(),
+    ));
     let table = Table::new(rows, widths)
         .header(Row::new(header))
         .column_spacing(2)
@@ -762,20 +709,22 @@ fn card_row(card: &SourceCard, selected: bool, show_type: bool) -> Row<'static> 
             Theme::muted(),
         )));
     }
-    let row = Row::new(cells);
-    row.style(if selected {
+    Row::new(cells).style(if selected {
         Theme::selected()
     } else {
         Theme::text()
     })
 }
 
-fn render_remote_series(app: &App, frame: &mut Frame<'_>, area: Rect, remote: &SourceSeries) {
-    let chunks = Layout::vertical([Constraint::Length(6), Constraint::Min(4)]).split(area);
-    frame.render_widget(remote_summary(remote, chunks[0]), chunks[0]);
-
+fn render_remote_series(
+    app: &App,
+    frame: &mut Frame<'_>,
+    area: Rect,
+    geometry: &mut Geometry,
+    remote: &SourceSeries,
+) {
     let block = widgets::panel_counted(
-        "Episodes",
+        format!("Episodes · {}", remote.title),
         format!(
             "{} episodes · {} marked",
             remote.episodes.len(),
@@ -790,13 +739,14 @@ fn render_remote_series(app: &App, frame: &mut Frame<'_>, area: Rect, remote: &S
                 "Esc goes back to the catalog",
                 block,
             ),
-            chunks[1],
+            area,
         );
         return;
     }
-    let inner_height = chunks[1].height.saturating_sub(3) as usize;
+
+    let inner_height = area.height.saturating_sub(3) as usize;
     let (start, end) = widgets::window(app.remote_sel, remote.episodes.len(), inner_height);
-    let show_date = area.width >= 96;
+    let show_date = area.width >= 68;
     let mut rows = Vec::with_capacity(end - start);
     for (offset, episode) in remote.episodes[start..end].iter().enumerate() {
         rows.push(remote_episode_row(
@@ -806,6 +756,7 @@ fn render_remote_series(app: &App, frame: &mut Frame<'_>, area: Rect, remote: &S
             show_date,
         ));
     }
+
     let mut widths = vec![
         Constraint::Length(3),
         Constraint::Length(10),
@@ -820,45 +771,18 @@ fn render_remote_series(app: &App, frame: &mut Frame<'_>, area: Rect, remote: &S
         widths.push(Constraint::Length(11));
         header.push(header_cell("Published", Alignment::Left));
     }
+
+    geometry.rows = Some(layout::table_rows(
+        &block,
+        area,
+        start,
+        remote.episodes.len(),
+    ));
     let table = Table::new(rows, widths)
         .header(Row::new(header))
         .column_spacing(2)
         .block(block);
-    frame.render_widget(table, chunks[1]);
-}
-
-fn remote_summary(remote: &SourceSeries, area: Rect) -> Paragraph<'static> {
-    let mut facts = vec![
-        widgets::display_state(&remote.status),
-        widgets::display_state(&remote.kind),
-        format!("{} episodes", remote.episode_count),
-    ];
-    if !remote.studio.trim().is_empty() {
-        facts.push(remote.studio.clone());
-    }
-    if !remote.season.trim().is_empty() {
-        facts.push(format!("Season {}", remote.season));
-    }
-    if !remote.genres.is_empty() {
-        facts.push(remote.genres.join(", "));
-    }
-    let description = format::truncate(
-        &remote.description.replace(['\n', '\r'], " "),
-        (area.width as usize).saturating_sub(6) * 2,
-    );
-    let lines = vec![
-        Line::from(Span::styled(remote.title.clone(), Theme::title())),
-        Line::from(Span::styled(facts.join(" · "), Theme::muted())),
-        Line::from(""),
-        Line::from(description),
-    ];
-    Paragraph::new(lines)
-        .block(widgets::panel_counted(
-            "Selected from Explore",
-            remote.id.clone(),
-            false,
-        ))
-        .wrap(Wrap { trim: true })
+    frame.render_widget(table, area);
 }
 
 fn remote_episode_row(
@@ -886,8 +810,7 @@ fn remote_episode_row(
             Theme::muted(),
         )));
     }
-    let row = Row::new(cells);
-    row.style(if selected {
+    Row::new(cells).style(if selected {
         Theme::selected()
     } else {
         Theme::text()
@@ -896,7 +819,7 @@ fn remote_episode_row(
 
 // ── Downloads ────────────────────────────────────────────────────────────────
 
-fn render_downloads(app: &App, frame: &mut Frame<'_>, area: Rect) {
+fn render_downloads(app: &App, frame: &mut Frame<'_>, area: Rect, geometry: &mut Geometry) {
     let chunks = Layout::vertical([Constraint::Length(1), Constraint::Min(4)]).split(area);
 
     let paused = app.state.downloads().is_paused();
@@ -960,6 +883,7 @@ fn render_downloads(app: &App, frame: &mut Frame<'_>, area: Rect) {
         );
         return;
     }
+
     let inner_height = chunks[1].height.saturating_sub(2) as usize;
     let (start, end) = widgets::window(app.queue_sel, ids.len(), inner_height);
     let rows: Vec<ListItem<'static>> = ids[start..end]
@@ -972,6 +896,8 @@ fn render_downloads(app: &App, frame: &mut Frame<'_>, area: Rect) {
             Some(ListItem::new(with_marker(line, selected)))
         })
         .collect();
+
+    geometry.rows = Some(layout::list_rows(&block, chunks[1], start, ids.len()));
     frame.render_widget(List::new(rows).block(block), chunks[1]);
 }
 
@@ -985,7 +911,7 @@ fn with_marker(line: Line<'static>, selected: bool) -> Line<'static> {
 
 // ── Settings ─────────────────────────────────────────────────────────────────
 
-fn render_settings(app: &App, frame: &mut Frame<'_>, area: Rect) {
+fn render_settings(app: &App, frame: &mut Frame<'_>, area: Rect, geometry: &mut Geometry) {
     let block = widgets::panel_counted(
         "Settings",
         format!("{} keys · saved immediately", app.settings.len()),
@@ -998,6 +924,7 @@ fn render_settings(app: &App, frame: &mut Frame<'_>, area: Rect) {
         );
         return;
     }
+
     let inner_height = area.height.saturating_sub(3) as usize;
     let (start, end) = widgets::window(app.settings_sel, app.settings.len(), inner_height);
     let value_width = area.width.saturating_sub(32) as usize;
@@ -1006,20 +933,22 @@ fn render_settings(app: &App, frame: &mut Frame<'_>, area: Rect) {
         .enumerate()
         .map(|(offset, (key, value))| {
             let selected = start + offset == app.settings_sel;
-            let row = Row::new(vec![
+            Row::new(vec![
                 Cell::from(Span::styled(key.clone(), Theme::muted())),
                 Cell::from(Span::styled(
                     format::truncate(value, value_width),
                     Theme::text(),
                 )),
-            ]);
-            row.style(if selected {
+            ])
+            .style(if selected {
                 Theme::selected()
             } else {
                 Theme::text()
             })
         })
         .collect();
+
+    geometry.rows = Some(layout::table_rows(&block, area, start, app.settings.len()));
     let table = Table::new(rows, [Constraint::Length(30), Constraint::Fill(1)])
         .header(Row::new(vec![
             header_cell("Key", Alignment::Left),
@@ -1086,6 +1015,402 @@ fn render_console(app: &App, frame: &mut Frame<'_>, area: Rect) {
     frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
+// ── Inspector ────────────────────────────────────────────────────────────────
+
+/// The right-hand pane: details for the focused row, or the append chooser.
+fn render_inspector(app: &App, frame: &mut Frame<'_>, area: Rect, geometry: &mut Geometry) {
+    if app.chooser.is_some() {
+        render_chooser(app, frame, area, geometry);
+        return;
+    }
+    match app.screen {
+        Screen::Library => inspector_series(app, frame, area),
+        Screen::Series => inspector_episode(app, frame, area),
+        Screen::Explore if app.remote.is_some() => inspector_remote(app, frame, area),
+        Screen::Explore => inspector_card(app, frame, area),
+        Screen::Downloads => inspector_download(app, frame, area),
+        Screen::Settings => inspector_setting(app, frame, area),
+        Screen::Console => inspector_console(app, frame, area),
+    }
+}
+
+fn inspector_series(app: &App, frame: &mut Frame<'_>, area: Rect) {
+    let block = widgets::panel("Details", false);
+    let Some(series) = app.selected_series() else {
+        frame.render_widget(
+            Paragraph::new(Span::styled("Nothing selected", Theme::muted())).block(block),
+            area,
+        );
+        return;
+    };
+    let mut lines = vec![
+        Line::from(Span::styled(series.name.clone(), Theme::title())),
+        Line::from(""),
+        kv(
+            "Downloaded",
+            &format!("{} / {}", series.downloaded_episodes, series.total_episodes),
+        ),
+        kv("Queued", &format::count(series.queued_episodes)),
+        kv(
+            "Failed",
+            &if series.failed_episodes > 0 {
+                format::count(series.failed_episodes)
+            } else {
+                "none".to_string()
+            },
+        ),
+        kv(
+            "Source",
+            if series.source_key.is_empty() {
+                "manual"
+            } else {
+                &series.source_key
+            },
+        ),
+        Line::from(""),
+        kv(
+            "Folder",
+            &format::truncate(&series.save_dir, (area.width as usize).saturating_sub(10)),
+        ),
+    ];
+    if series.update_count > 0 {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            format!("{} new episode(s) available", series.update_count),
+            Theme::good(),
+        )));
+    }
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        "Enter opens the episode list",
+        Theme::muted(),
+    )));
+    frame.render_widget(
+        Paragraph::new(lines).block(block).wrap(Wrap { trim: true }),
+        area,
+    );
+}
+
+fn inspector_episode(app: &App, frame: &mut Frame<'_>, area: Rect) {
+    let block = widgets::panel("Details", false);
+    let Some(episode) = app.selected_episode() else {
+        frame.render_widget(
+            Paragraph::new(Span::styled("Nothing selected", Theme::muted())).block(block),
+            area,
+        );
+        return;
+    };
+    let mut lines = vec![
+        Line::from(Span::styled(episode.title.clone(), Theme::title())),
+        Line::from(""),
+        kv(
+            "Episode",
+            &episode
+                .episode_number
+                .map_or_else(|| "—".to_string(), |number| number.to_string()),
+        ),
+        kv("Status", &widgets::display_state(&episode.status)),
+    ];
+    if let Some(downloaded) = &episode.downloaded_at {
+        lines.push(kv("Downloaded", downloaded));
+    }
+    lines.push(kv("Video id", &format::truncate(&episode.video_id, 34)));
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        format::truncate(&episode.url, (area.width as usize).saturating_sub(8)),
+        Theme::muted(),
+    )));
+    frame.render_widget(
+        Paragraph::new(lines).block(block).wrap(Wrap { trim: true }),
+        area,
+    );
+}
+
+fn inspector_card(app: &App, frame: &mut Frame<'_>, area: Rect) {
+    let block = widgets::panel("Details", false);
+    let Some(card) = app
+        .explore
+        .as_ref()
+        .and_then(|page| page.cards.get(app.explore_sel))
+    else {
+        frame.render_widget(
+            Paragraph::new(Span::styled("Nothing selected", Theme::muted())).block(block),
+            area,
+        );
+        return;
+    };
+    let lines = vec![
+        Line::from(Span::styled(card.title.clone(), Theme::title())),
+        Line::from(""),
+        kv("Status", &widgets::display_state(&card.status)),
+        kv("Type", &widgets::display_state(&card.kind)),
+        kv("Episodes", &card.episode_text),
+        kv("Source", &card.source),
+        Line::from(""),
+        kv("Id", &format::truncate(&card.id, 30)),
+        Line::from(""),
+        Line::from(Span::styled("Enter opens the series", Theme::muted())),
+    ];
+    frame.render_widget(
+        Paragraph::new(lines).block(block).wrap(Wrap { trim: true }),
+        area,
+    );
+}
+
+fn inspector_remote(app: &App, frame: &mut Frame<'_>, area: Rect) {
+    let marked = app.marked_remote.len();
+    let block = widgets::panel_counted(
+        "Details",
+        if marked > 0 {
+            format!("{marked} marked")
+        } else {
+            String::new()
+        },
+        false,
+    );
+    let Some(remote) = &app.remote else {
+        frame.render_widget(Paragraph::new("").block(block), area);
+        return;
+    };
+    let mut facts = vec![
+        widgets::display_state(&remote.status),
+        widgets::display_state(&remote.kind),
+        format!("{} episodes", remote.episode_count),
+    ];
+    if !remote.studio.trim().is_empty() {
+        facts.push(remote.studio.clone());
+    }
+    if !remote.season.trim().is_empty() {
+        facts.push(format!("Season {}", remote.season));
+    }
+    if !remote.genres.is_empty() {
+        facts.push(remote.genres.join(", "));
+    }
+    let description = format::truncate(
+        &remote.description.replace(['\n', '\r'], " "),
+        (area.width as usize).saturating_sub(6) * 3,
+    );
+    let lines = vec![
+        Line::from(Span::styled(remote.title.clone(), Theme::title())),
+        Line::from(Span::styled(facts.join(" · "), Theme::muted())),
+        Line::from(""),
+        Line::from(description),
+        Line::from(""),
+        Line::from(Span::styled(
+            "e appends these episodes to a library series",
+            Theme::muted(),
+        )),
+    ];
+    frame.render_widget(
+        Paragraph::new(lines).block(block).wrap(Wrap { trim: true }),
+        area,
+    );
+}
+
+fn inspector_download(app: &App, frame: &mut Frame<'_>, area: Rect) {
+    let block = widgets::panel("Job", false);
+    let Some(row) = app.selected_queue_row() else {
+        frame.render_widget(
+            Paragraph::new(Span::styled("Nothing selected", Theme::muted())).block(block),
+            area,
+        );
+        return;
+    };
+    let mut lines = vec![
+        Line::from(Span::styled(row.title.clone(), Theme::title())),
+        Line::from(""),
+        kv("Episode", &row.episode_id.to_string()),
+        kv("State", &widgets::display_state(&row.state)),
+        kv(
+            "Attempt",
+            &format!("{} of {}", row.attempt + 1, row.max_retries.max(1)),
+        ),
+        kv(
+            "Progress",
+            &match format::percent(row.downloaded_bytes, row.total_bytes) {
+                Some(percent) => format!("{percent:.0}%"),
+                None => "unknown".to_string(),
+            },
+        ),
+        kv(
+            "Size",
+            &format!(
+                "{} of {}",
+                format::bytes(row.downloaded_bytes),
+                if row.total_bytes > 0 {
+                    format::bytes(row.total_bytes)
+                } else {
+                    "?".to_string()
+                }
+            ),
+        ),
+        kv("Speed", &format::speed(row.speed_bps)),
+        kv("ETA", &format::eta(row.eta_sec)),
+    ];
+    if !row.current_format.trim().is_empty() {
+        lines.push(kv("Format", &row.current_format));
+    }
+    if let Some(error) = &row.error {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            format::truncate(error, (area.width as usize).saturating_sub(6) * 2),
+            Theme::bad(),
+        )));
+    }
+    if let Some(path) = &row.file_path {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            format::truncate(path, (area.width as usize).saturating_sub(6) * 2),
+            Theme::muted(),
+        )));
+    }
+    frame.render_widget(
+        Paragraph::new(lines).block(block).wrap(Wrap { trim: true }),
+        area,
+    );
+}
+
+fn inspector_setting(app: &App, frame: &mut Frame<'_>, area: Rect) {
+    let block = widgets::panel("Setting", false);
+    let Some((key, value)) = app.settings.get(app.settings_sel) else {
+        frame.render_widget(
+            Paragraph::new(Span::styled("Nothing selected", Theme::muted())).block(block),
+            area,
+        );
+        return;
+    };
+    let lines = vec![
+        Line::from(Span::styled(key.clone(), Theme::title())),
+        Line::from(""),
+        Line::from(Span::styled(
+            setting_help(key).unwrap_or("No description for this key."),
+            Theme::muted(),
+        )),
+        Line::from(""),
+        kv(
+            "Value",
+            &format::truncate(value, (area.width as usize).saturating_sub(10)),
+        ),
+        Line::from(""),
+        Line::from(Span::styled("Enter edits this value", Theme::muted())),
+    ];
+    frame.render_widget(
+        Paragraph::new(lines).block(block).wrap(Wrap { trim: true }),
+        area,
+    );
+}
+
+fn inspector_console(app: &App, frame: &mut Frame<'_>, area: Rect) {
+    let block = widgets::panel("Output", false);
+    let lines = vec![
+        Line::from(Span::styled(
+            format!("{} lines buffered", app.console.len()),
+            Theme::text(),
+        )),
+        Line::from(""),
+        kv(
+            "Mode",
+            if app.console_scroll == 0 {
+                "following"
+            } else {
+                "scrolled back"
+            },
+        ),
+        kv("Back", &format!("{} lines", app.console_scroll)),
+        Line::from(""),
+        Line::from(Span::styled(
+            "End resumes following · Esc returns to Downloads",
+            Theme::muted(),
+        )),
+    ];
+    frame.render_widget(
+        Paragraph::new(lines).block(block).wrap(Wrap { trim: true }),
+        area,
+    );
+}
+
+/// The append chooser: every library series, one row each.
+fn render_chooser(app: &App, frame: &mut Frame<'_>, area: Rect, geometry: &mut Geometry) {
+    let Some(chooser) = &app.chooser else {
+        return;
+    };
+    let block = widgets::panel_counted(
+        chooser.title.clone(),
+        format!("{} series", chooser.items.len()),
+        true,
+    );
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let note_area = Rect::new(inner.x, inner.y, inner.width, 1);
+    let list_area = Rect {
+        x: inner.x,
+        y: inner.y.saturating_add(1),
+        width: inner.width,
+        height: inner.height.saturating_sub(2),
+    };
+    let hint_area = Rect::new(inner.x, inner.bottom().saturating_sub(1), inner.width, 1);
+
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled("append ", Theme::muted()),
+            Span::styled(chooser.note.clone(), Theme::accent()),
+        ])),
+        note_area,
+    );
+
+    if chooser.items.is_empty() {
+        frame.render_widget(
+            Paragraph::new(Span::styled("No library series.", Theme::muted())),
+            list_area,
+        );
+    } else {
+        let height = list_area.height as usize;
+        let (start, end) = widgets::window(chooser.sel, chooser.items.len(), height);
+        let width = list_area.width as usize;
+        let mut items = Vec::with_capacity(end - start);
+        for (offset, item) in chooser.items[start..end].iter().enumerate() {
+            let selected = start + offset == chooser.sel;
+            let meta = if item.queued > 0 {
+                format!("{:>5} eps · {:>3} queued", item.episodes, item.queued)
+            } else {
+                format!("{:>5} eps", item.episodes)
+            };
+            let id = format!("#{:<4}", item.id);
+            let name_width = width
+                .saturating_sub(meta.chars().count() + id.chars().count() + 1)
+                .max(6);
+            let line = Line::from(vec![
+                Span::styled(id, Theme::muted()),
+                Span::styled(
+                    format::pad(&item.name, name_width),
+                    if selected {
+                        Theme::selected()
+                    } else {
+                        Theme::text()
+                    },
+                ),
+                Span::styled(meta, Theme::muted()),
+            ]);
+            items.push(ListItem::new(line).style(if selected {
+                Theme::selected()
+            } else {
+                Theme::text()
+            }));
+        }
+        geometry.chooser = Some(layout::Rows::new(list_area, start, chooser.items.len()));
+        frame.render_widget(List::new(items), list_area);
+    }
+
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            " Enter adds · Esc cancels · click again to pick",
+            Theme::muted(),
+        ))),
+        hint_area,
+    );
+}
+
 // ── Overlays ─────────────────────────────────────────────────────────────────
 
 /// One-line explanation for the focused setting. Keys mirror
@@ -1113,12 +1438,12 @@ fn render_help(frame: &mut Frame<'_>, area: Rect) {
         (
             "Navigate",
             &[
-                ("1–6", "jump to a screen"),
-                ("Tab / S-Tab", "next / previous screen"),
+                ("click", "a rail item or row"),
                 ("↑ ↓ / j k", "move · PgUp/PgDn · Home/End"),
                 ("Enter", "open / confirm / edit"),
                 ("Esc", "dismiss, clear filter, go back"),
                 ("q / Ctrl+C", "back one level / quit"),
+                ("wheel", "scroll · right click goes back"),
             ],
         ),
         (
@@ -1151,8 +1476,6 @@ fn render_help(frame: &mut Frame<'_>, area: Rect) {
                 ("o", "cycle the sort order"),
                 ("g s t", "genre, status, type"),
                 ("y u v", "season, studio, subtitles"),
-                ("Space", "mark an episode"),
-                ("a / d", "add series (d also queues)"),
                 ("e / E", "append to a series (E queues)"),
             ],
         ),
@@ -1165,7 +1488,6 @@ fn render_help(frame: &mut Frame<'_>, area: Rect) {
                 ("[ / ]", "move the focused job"),
                 ("+ / -", "change workers"),
                 ("y", "update yt-dlp"),
-                ("l", "open the console"),
             ],
         ),
         (
@@ -1175,6 +1497,7 @@ fn render_help(frame: &mut Frame<'_>, area: Rect) {
                 ("r", "reload config.json"),
                 ("PgUp / PgDn", "scroll the console"),
                 ("End", "follow live output"),
+                ("l", "open / close the console"),
             ],
         ),
     ];
@@ -1221,52 +1544,85 @@ fn render_help(frame: &mut Frame<'_>, area: Rect) {
     }
 }
 
-fn render_confirm(frame: &mut Frame<'_>, area: Rect, message: &str) {
+fn render_confirm(frame: &mut Frame<'_>, area: Rect, message: &str, geometry: &mut Geometry) {
     frame.render_widget(Clear, area);
+    let block = widgets::panel("Confirm", true);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let text_area = Rect {
+        x: inner.x,
+        y: inner.y,
+        width: inner.width,
+        height: inner.height.saturating_sub(2),
+    };
     frame.render_widget(
-        Paragraph::new(vec![
-            Line::from(message.to_string()),
-            Line::from(""),
-            Line::from(Span::styled(
-                "y / Enter confirms  ·  n / Esc cancels",
-                Theme::muted(),
-            )),
-        ])
-        .block(widgets::panel("Confirm", true))
-        .wrap(Wrap { trim: true }),
-        area,
+        Paragraph::new(message.to_string()).wrap(Wrap { trim: true }),
+        text_area,
     );
+
+    let width = inner.width.min(16);
+    let row = inner.bottom().saturating_sub(1);
+    let yes = Rect::new(inner.x, row, width, 1);
+    let no = Rect::new(
+        inner.x.saturating_add(width).saturating_add(2),
+        row,
+        width,
+        1,
+    );
+    frame.render_widget(
+        Paragraph::new(Span::styled(
+            format::pad(" y  Confirm", width as usize),
+            Theme::selected(),
+        )),
+        yes,
+    );
+    if no.right() <= inner.right() {
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                format::pad(" n  Cancel", width as usize),
+                Theme::text(),
+            )),
+            no,
+        );
+        geometry.confirm = vec![(true, yes), (false, no)];
+    } else {
+        geometry.confirm = vec![(true, yes)];
+    }
 }
 
 fn render_prompt(frame: &mut Frame<'_>, area: Rect, label: &str, value: &str) {
-    let width = area.width.saturating_sub(6) as usize;
     frame.render_widget(Clear, area);
+    let block = widgets::panel("Input", true);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let width = inner.width as usize;
+    let shown = format::truncate(value, width.saturating_sub(1));
     frame.render_widget(
         Paragraph::new(vec![
             Line::from(Span::styled(label.to_string(), Theme::muted())),
-            Line::from(vec![
-                Span::styled(format::truncate(value, width), Theme::text()),
-                Span::styled("▏", Theme::accent()),
-            ]),
+            Line::from(Span::styled(shown.clone(), Theme::text())),
             Line::from(""),
             Line::from(Span::styled(
                 "Enter submits  ·  Esc cancels",
                 Theme::muted(),
             )),
         ])
-        .block(widgets::panel("Input", true))
         .wrap(Wrap { trim: false }),
-        area,
+        inner,
     );
+
+    let x = inner.x + shown.chars().count() as u16;
+    frame.set_cursor_position((
+        x.min(inner.right().saturating_sub(1)),
+        inner.y.saturating_add(1),
+    ));
 }
 
 // ── Small helpers ────────────────────────────────────────────────────────────
 
-fn empty_state(
-    headline: &str,
-    hint: &str,
-    block: ratatui::widgets::Block<'static>,
-) -> Paragraph<'static> {
+fn empty_state(headline: &str, hint: &str, block: Block<'static>) -> Paragraph<'static> {
     Paragraph::new(vec![
         Line::from(""),
         Line::from(Span::styled(headline.to_string(), Theme::text())),
