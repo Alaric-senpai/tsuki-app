@@ -1,0 +1,11 @@
+{
+  "status": 500,
+  "headers": {
+    "content-type": "text/html; charset=UTF-8",
+    "content-length": "0",
+    "date": "Thu, 03 Dec 2026 09:08:13 GMT",
+    "server": "LiteSpeed",
+    "alt-svc": "h3=\":443\"; ma=2592000, h3-29=\":443\"; ma=2592000, h3-Q050=\":443\"; ma=2592000, h3-Q046=\":443\"; ma=2592000, h3-Q043=\":443\"; ma=2592000, quic=\":443\"; ma=2592000; v=\"43,46\"",
+    "connection": "close"
+  }
+}

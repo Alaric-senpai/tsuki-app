@@ -1,0 +1,10 @@
+{
+  "status": 500,
+  "headers": {
+    "date": "Thu, 03 Dec 2026 09:06:18 GMT",
+    "server": "LiteSpeed",
+    "connection": "close",
+    "Content-Type": "text/html;charset=UTF-8",
+    "Content-Length": "0"
+  }
+}

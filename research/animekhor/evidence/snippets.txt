@@ -1,0 +1,67 @@
+
+===== CATALOG CARD =====
+<article class="bs" itemscope="itemscope" itemtype="http://schema.org/CreativeWork"><div class="bsx">
+<a href="https://animekhor.org/anime/100000-levels-of-body-refining-all-the-dogs-i-raise-are-the-emperor/" itemprop="url" title="100,000 Levels of Body Refining : All the dogs I raise are the Emperor" class="tip" rel="4221"><div class="limit"><div class="hotbadge"><i class="fas fa-fire-alt"></i></div><div class="typez Comic">Comic</div><div class="ply"><i class="far fa-play-circle"></i></div><div class="bt">
+<span class="epx">Ongoing</span>
+<span class="sb Sub">Sub</span></div>
+<img src="https://i1.wp.com/animekhor.org/wp-content/uploads/2022/05/One-Hundred-Thousand-Layers-of-Body-Refining-English-Subtitles.webp?resize=247,350" class="ts-post-image wp-post-image attachment-medium_large size-medium_large" loading="lazy" itemprop="image" title="100,000 Levels of Body Refining : All the dogs I raise are the Emperor" width="247" height="350"/></div><div class="tt">
+100,000 Levels of Body Refining : All the dogs I raise are the Emperor<h2 itemprop="headline">100,000 Levels of Body Refining : All the dogs I raise are the Emperor</h2></div>
+</a></div></article>
+
+===== BODY NEXT =====
+<a href="?page=2" class="r">Next <i class="fas fa-angle-right" aria-hidden="true"></i></a>
+
+===== FILTER FORM HEAD =====
+<form action="https://animekhor.org/anime" class="filters " method="GET">
+<span class="sec1"><div class="filter dropdown">
+<button type="button" class="dropdown-toggle" data-toggle="dropdown"> Genre <span id="filtercount">All</span> <i class="fa fa-angle-down" aria-hidden="true"></i> </button><ul class="dropdown-menu c4 scrollz"><li><input type="checkbox" id="genre-absurdity" name="genre[]" value="absurdity"> <label for="genre-absurdity">Absurdity</label></li><li><input type="checkbox" id="genre-abuse-of-power" name="genre[]" value="abuse-of-power"> <label for="genre-abuse-of-power">Abuse of Power</label></li><li><input type="checkbox" id="genre-action" name="genre[]" value="action"> <label 
+
+===== SPE =====
+<div class="spe">
+<span><b>Status:</b> Ongoing</span>					<span><b>Network:</b> <a href="https://animekhor.org/network/tencent-penguin-pictures/" rel="tag">Tencent Penguin Pictures</a></span>					<span><b>Studio:</b> <a href="https://animekhor.org/studio/build-dream/" rel="tag">BUILD DREAM</a></span>					<span class="split"><b>Released:</b> Sep 25, 2023</span>					<span><b>Duration:</b> 21 min.</span>										<span><b>Country:</b> <a href="https://animekhor.org/country/china/" rel="tag">China</a></span>					<span><b>Type:</b> ONA</span>					<span><b>Episodes:</b> 128</span>																																			<span class="author vcard"><b>Posted by:</b> <i class="fn">Admin</i></span>											<span class="split"><b>Released on:</b> <time itemprop="datePublished" datetime="2023-09-25T09:27:35+05:30" class="updated">September 25, 2023</time></span>
+<span class="split"><b>Updated on:</b> <time itemprop="dateModified" datetime="2026-11-29T20:20:37+05:30">November 29, 2026</time></span></div>
+
+===== EPLISTER FIRST ROW =====
+<div class="epl-num">169</div><div class="epl-title">Episode 169</div><div class="epl-date">November 29, 2026</div> 
+rows 167
+
+===== LDJSON series =====
+{"@context":"https:\/\/schema.org","@graph":[{"@type":"WebPage","@id":"https:\/\/animekhor.org\/anime\/renegade-immortal\/","url":"https:\/\/animekhor.org\/anime\/renegade-immortal\/","name":"Renegade Immortal - AnimeKhor","isPartOf":{"@id":"https:\/\/animekhor.org\/#website"},"primaryImageOfPage":{"@id":"https:\/\/animekhor.org\/anime\/renegade-immortal\/#primaryimage"},"image":{"@id":"https:\/\/animekhor.org\/anime\/renegade-immortal\/#primaryimage"},"thumbnailUrl":"https:\/\/i2.wp.com\/animekhor.org\/wp-content\/uploads\/2023\/09\/Renegade-Immortal-Poster-l.jpg","datePublished":"2023-09-25T03:57:35+00:00","dateModified":"2026-11-30T01:50:37+00:00","description":"Watch Renegade Immortal Chinese Anime\/Donghua All Episodes Subbed [ENGLISH + INDONESIAN] For Free Online at AnimeKhor.xyz","b
+
+===== SELECT HEAD =====
+<select class="mirror" name="mirror" onchange="loadMi(this);" aria-label="mirror">
+
+===== OPTION1 raw =====
+PGRpdiBzdHlsZT0icG9zaXRpb246cmVsYXRpdmU7cGFkZGluZy1ib3R0b206NTYuMjUlO2hlaWdodDowO292ZXJmbG93OmhpZGRlbjsiPiA8aWZyYW1lIHN0eWxlPSJ3aWR0aDoxMDAlO2hlaWdodDoxMDAlO3Bvc2l0aW9uOmFic29sdXRlO2xlZnQ6MHB4O3RvcDowcHg7b3ZlcmZsb3c6aGlkZGVuIiBmcmFtZWJvcmRlcj0iMCIgdH...byBQbGF5ZXIiID4gPC9pZnJhbWU+IDwvZGl2Pg==
+
+===== OPTION1 decoded =====
+<div style="position:relative;padding-bottom:56.25%;height:0;overflow:hidden;"> <iframe style="width:100%;height:100%;position:absolute;left:0px;top:0px;overflow:hidden" frameborder="0" type="text/html" src="https://geo.dailymotion.com/player/x1nsiq.html?video=k3VSpSPWFyzwwjNdhBY" width="100%" height="100%" allowfullscreen title="Dailymotion Video Player" > </iframe> </div>
+
+===== DEFAULT IFRAME =====
+<iframe style="width:100%;height:100%;position:absolute;left:0px;top:0px;overflow:hidden" frameborder="0" type="text/html" src="https://geo.dailymotion.com/player/x1nsiq.html?video=k3VSpSPWFyzwwjNdhBY" width="100%" height="100%" allowfullscreen title="Dailymotion Video Player" >
+
+===== NAVEPS =====
+<div class="naveps bignav"><div class="nvs"><a aria-label="prev" href="https://animekhor.org/tales-of-herding-gods-episode-110-subtitles-english-indonesian/" rel="prev"><i class="fas fa-angle-left"></i> <span class="tex"> Prev</span></a></div><div class="nvs nvsc"><a href='https://animekhor.org/anime/tales-of-herding-gods/'  aria-label='All Episodes'><i class="fas fa-th-list"></i> <span class="tex">All Episodes</span></a></div><div class="nvs"><span class="nolink"><span class="tex">Next </span> <i class="fas fa-angle-right"></i> </span></div></div></div></div><div id="mobilepisode"></div><div class="entry-content"><div class="bixbox infx"><p>Download <b>Tales of Herding Gods Episode 111 Subtitles [ENGLISH + INDONESIAN]</b>, Watch <b>Tales of Herding Gods Episode 111 Subtitles [ENGLISH + INDONESIAN]</b>, don't forget
+
+===== EP META =====
+<meta itemprop="episodeNumber" content="111">
+
+===== MCTNX =====
+<div class="mctnx"><div class="soraddlx soradlg"><div class="sorattlx"><h3>Episode 226</h3></div><div class="soraurlx">
+<strong>Multi</strong>
+<a href="https://adfly-vip.blogspot.com/#xm8ijw44atpjmx3gf9pq.aHR0cHM6Ly9taXIuY3IvNDFCODVEMkY" target="_blank">1080p</a>
+<a href="https://adfly-vip.blogspot.com/#i98br874id69mx3gfcum.aHR0cHM6Ly9taXIuY3IvNUE0QUFEN0U" target="_blank">480p</a></div></div></div></div></div><div class="single-info bixbox"><div class="thumb">
+<img src="https://i2.wp.com/animekhor.org/wp-content/uploads/2021/12/Swallowed-Star-Season-2-Subbed.webp?resize=247,350" class="ts-post-image wp-post-image attachment-medium_large size-medium_large" loading="lazy" itemprop="image" title="Swallowed Star 2nd Season" width="247" height="350"/></div><div class="infox"><div class="infolimit"><h2 itemprop="partOfSeries">Swallowed Star 2nd Season</h2>
+<span class="alter">Swallowed Star Season 2, 吞噬星空 第二季, T
+
+===== EP META swallowed =====
+<meta itemprop="episodeNumber" content="226">
+
+===== REST wp/v2/posts?per_page=1 =====
+[{"id":76159,"date":"2026-12-03T13:07:04","date_gmt":"2026-12-03T07:37:04","guid":{"rendered":"https:\/\/animekhor.org\/?p=76159"},"modified":"2026-12-03T13:07:04","modified_gmt":"2026-12-03T07:37:04","slug":"the-guardian-of-daxia-episode-22-subtitles-english-indonesian","status":"publish","type":"post","link":"https:\/\/animekhor.org\/the-guardian-of-daxia-episode-22-subtitles-english-indonesian\/","title":{"rendered":"The Guardian of Daxia Episode 22 Subtitles [ENGLISH + INDONESIAN]"},"content":{"rendered":"<p>Watch The Guardian of Daxia Episode 22 Subtitles [ENGLISH + INDONESIAN] Chinese Anime\/Donghua Full Episode Watch For Free Online on AnimeKhor.xyz<\/p>\n","protected":false},"excerpt":{"rendered":"<p>Watch The Guardian of Daxia Episode 22 Subtitles [ENGLISH + INDONESIAN] Chinese Anime\/Donghua Full Episode Watch For Free Online on AnimeKhor.xyz<\/p>\n","protected":false},"author":3,"featured_media":0,"comment_status":"open","ping_status":"open","sticky":false,"template":"","format":"standard","meta":{"footnotes":""},"categories":[7371],"tags":[7367,7368,7369],"class_list":["post-76159","post","type-post","status-publish","format-standard","hentry","category-the-guardian-of-
+
+===== REST wp/v2/search?search=immortal&per_page=5 =====
+[{"id":75206,"title":"Renegade Immortal Movie: Slaying the Blood Progenitor","url":"https:\/\/animekhor.org\/anime\/renegade-immortal-movie-slaying-the-blood-progenitor\/","type":"post","subtype":"anime","_links":{"about":[{"href":"https:\/\/animekhor.org\/wp-json\/wp\/v2\/types\/anime"}],"collection":[{"href":"https:\/\/animekhor.org\/wp-json\/wp\/v2\/search"}]}},{"id":73010,"title":"A Record Of Mortal&#8217;s Journey To Immortality Season 5","url":"https:\/\/animekhor.org\/anime\/a-record-of-mortals-journey-to-immortality-season-5\/","type":"post","subtype":"anime","_links":{"about":[{"href":"https:\/\/animekhor.org\/wp-json\/wp\/v2\/types\/anime"}],"collection":[{"href":"https:\/\/animekhor.org\/wp-json\/wp\/v2\/search"}]}},{"id":71531,"title":"Slacking My Way to Immortality","url":"https:\/\/animekhor.org\/anime\/slacking-my-way-to-immortality\/","type":"post","subtype":"anime","_links":{"about":[{"href":"https:\/\/animekhor.org\/wp-json\/wp\/v2\/types\/anime"}],"collection":[{"href":"https:\/\/animekhor.org\/wp-json\/wp\/v2\/search"}]}},{"id":70964,"title":"The Retired Immortal Venerable Is Forced Back to Work","url":"https:\/\/animekhor.org\/anime\/the-retired-immortal-venera
+
+===== REST wp/v2/posts?per_page=1&_fields= =====
+[{"id":76159,"modified":"2026-12-03T13:07:04","slug":"the-guardian-of-daxia-episode-22-subtitles-english-indonesian","link":"https:\/\/animekhor.org\/the-guardian-of-daxia-episode-22-subtitles-english-indonesian\/","title":{"rendered":"The Guardian of Daxia Episode 22 Subtitles [ENGLISH + INDONESIAN]"}}]
