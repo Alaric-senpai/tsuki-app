@@ -133,7 +133,8 @@ fn render_brand(app: &App, frame: &mut Frame<'_>, area: Rect) {
     if !right.is_empty() {
         frame.render_widget(
             Paragraph::new(
-                Line::from(Span::styled(right, Theme::muted())).alignment(Alignment::Right),
+                Line::from(Span::styled(format!("{right} "), Theme::muted()))
+                    .alignment(Alignment::Right),
             ),
             area,
         );
@@ -1504,26 +1505,27 @@ fn render_help(frame: &mut Frame<'_>, area: Rect) {
 
     // Two columns so the whole map fits an 80×24 terminal; the panel title
     // carries the close hint, so clipping never hides how to get out.
-    let split = area.width >= 74;
+    // The full map needs room for two 44-column columns and 24 rows; below
+    // that a short essentials card is shown instead of a clipped, wrapping
+    // mess. `tsuki-cli --help` always has the complete list.
+    let split = area.width >= 88 && area.height >= 28;
     let block = widgets::panel("Help · Esc or ? closes", true);
     frame.render_widget(Clear, area);
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let columns: Vec<Rect> = if split {
-        Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)])
-            .split(inner)
-            .to_vec()
-    } else {
-        vec![inner]
-    };
+    if !split {
+        render_help_essentials(inner, frame);
+        return;
+    }
 
-    let (left, right) = if split {
-        sections.split_at(3)
-    } else {
-        (&sections[..], &sections[..0])
-    };
+    let columns: Vec<Rect> = Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)])
+        .split(inner)
+        .to_vec();
+
+    let (left, right) = sections.split_at(3);
     for (rect, group) in columns.iter().zip([left, right]) {
+        let action_width = (rect.width as usize).saturating_sub(14);
         let mut lines: Vec<Line<'static>> = Vec::new();
         for (title, items) in group.iter() {
             if !lines.is_empty() {
@@ -1536,12 +1538,57 @@ fn render_help(frame: &mut Frame<'_>, area: Rect) {
             for (key, action) in items.iter() {
                 lines.push(Line::from(vec![
                     Span::styled(format!(" {}", format::pad(key, 12)), Theme::accent()),
-                    Span::styled((*action).to_string(), Theme::text()),
+                    Span::styled(format::truncate(action, action_width), Theme::text()),
                 ]));
             }
         }
-        frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), *rect);
+        frame.render_widget(Paragraph::new(lines), *rect);
     }
+}
+
+/// The key map that fits any terminal: the six things a new user needs, one
+/// line each, no wrapping.
+fn render_help_essentials(area: Rect, frame: &mut Frame<'_>) {
+    let entries: [(&str, &str); 12] = [
+        ("click", "select a row, click again to open"),
+        ("↑ ↓ / j k", "move the selection"),
+        ("Enter", "open · confirm · edit"),
+        ("Esc", "back · dismiss · clear a filter"),
+        ("q / Ctrl+C", "back one level / quit"),
+        ("wheel", "scroll · right click goes back"),
+        ("/", "search Explore or filter a list"),
+        ("Space", "mark an episode"),
+        ("d", "download marked episodes"),
+        ("e / E", "append to a library series"),
+        ("l", "open the download console"),
+        ("?", "close this help"),
+    ];
+    let width = area.width as usize;
+    // Title, a blank, the entries, a blank and the pointer to `--help`; take
+    // as many entries as the height allows rather than clipping one in half.
+    let room = (area.height as usize).saturating_sub(4);
+    let shown = entries.len().min(room.max(3));
+    let mut lines = vec![
+        Line::from(Span::styled("Navigate", Theme::title())),
+        Line::from(""),
+    ];
+    for (key, action) in entries.iter().take(shown) {
+        lines.push(Line::from(vec![
+            Span::styled(format!(" {}", format::pad(key, 12)), Theme::accent()),
+            Span::styled(
+                format::truncate(action, width.saturating_sub(14)),
+                Theme::text(),
+            ),
+        ]));
+    }
+    if shown == entries.len() {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            " tsuki-cli --help lists every key",
+            Theme::muted(),
+        )));
+    }
+    frame.render_widget(Paragraph::new(lines), area);
 }
 
 fn render_confirm(frame: &mut Frame<'_>, area: Rect, message: &str, geometry: &mut Geometry) {
