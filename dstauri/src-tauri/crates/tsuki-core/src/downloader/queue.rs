@@ -252,7 +252,11 @@ impl DownloadManager {
             paused_jobs: Arc::clone(&paused_jobs),
             commands: commands.clone(),
         };
-        tokio::spawn(actor.run(receiver));
+        // The desktop builds the manager from Tauri's synchronous setup hook,
+        // which is not inside a runtime: a bare `tokio::spawn` here panics with
+        // "there is no reactor running". `runtime::spawn` uses the handle the
+        // host installed, the current thread's runtime, or its own fallback.
+        crate::runtime::spawn(actor.run(receiver));
 
         Self {
             commands,
@@ -1101,5 +1105,39 @@ mod tests {
         assert!(root.join("Episode 1.mp4").exists());
         assert!(!root.join("Episode 1.f137.mp4").exists());
         assert!(!root.join("Episode 1.mp4.part").exists());
+    }
+
+    /// Regression for 1.1.5: `DownloadManager::new` is called from Tauri's
+    /// synchronous `setup` hook, where no Tokio runtime is current. A bare
+    /// `tokio::spawn` there panicked with "there is no reactor running" and
+    /// aborted the app before the window could load.
+    #[test]
+    fn manager_constructs_without_a_current_runtime() {
+        // The pool is created inside a runtime (as `Db::connect` is), then that
+        // runtime is dropped so construction runs in the same context as the
+        // desktop setup hook.
+        let pool = {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("test runtime");
+            runtime.block_on(async {
+                sqlx::sqlite::SqlitePoolOptions::new()
+                    .max_connections(1)
+                    .connect("sqlite::memory:")
+                    .await
+                    .expect("in-memory sqlite pool")
+            })
+        };
+
+        let manager = DownloadManager::new(
+            pool,
+            std::sync::Arc::new(crate::downloader::events::NoopEvents),
+            std::env::temp_dir(),
+            3,
+        );
+
+        assert!(!manager.busy());
+        assert!(!manager.is_paused());
     }
 }

@@ -579,9 +579,23 @@ Full report: `reports/evaluation-2026-11-29.md` (repository root).
 
 **Open questions:** expose ranked "Alternative servers" for DonghuaStream episodes? Expand `NtoM` range labels into separate episodes? Should the CLI eventually cover the remaining sources?
 
+### 1.1.5 hotfix 1 — 2026-12-02
+
+**Bug:** the released desktop app aborted before the window loaded with
+`there is no reactor running, must be called from the context of a Tokio 1.x runtime`
+(`crates/tsuki-core/src/downloader/queue.rs:255`). `DownloadManager::new` used a bare
+`tokio::spawn`, but Tauri constructs it from the synchronous `setup` hook, where no runtime is current.
+The TUI never hit it because its `main` is `#[tokio::main]`.
+
+**Fix:** spawn the queue actor through `crate::runtime::spawn` (installed host handle → current runtime →
+crate fallback). Added `manager_constructs_without_a_current_runtime`, which builds the manager from a plain
+`#[test]` with a lazy SQLite pool, reproducing the startup condition.
+
+**Shipped in:** `v1.1.5-hotfix.1` (merged in #9, released together with the CLI redesign below).
+
 ## 1.1.5 CLI redesign session — 2026-12-03
 
-**Done (branch `research`, not merged):**
+**Done (merged in #10, shipped in `v1.1.5-hotfix.1`):**
 
 - **New shell.** Every screen now draws the same frame: a brand row (version, library totals, live queue telemetry), a horizontal rule, a left **navigation rail** with per-screen counts, the working pane, a contextual **inspector** on the right, a status line and width-aware key hints. The rail collapses into a one-row tab strip below 96 columns; the inspector only appears at 120+ columns so it never squeezes the list.
 - **`layout.rs`.** Shell geometry, nav item rects, `Rows` (visible-window hit testing for tables and lists) and the per-frame `Geometry` record now live in one module with unit tests. The renderer records what it actually painted; `App::on_mouse` only reads that record, so hit regions cannot drift from the frame.
@@ -592,6 +606,6 @@ Full report: `reports/evaluation-2026-11-29.md` (repository root).
 
 **Gates (local, cheap checks only):** `cargo fmt --all -- --check` clean; `cargo check -p tsuki-cli --offline --all-targets` clean with no warnings; `cargo test -p tsuki-cli` 13 passed (4 new layout tests). Full workspace gates run on GitHub Actions per `test.md`.
 
-**Known issues:** no desktop-compositor or real-terminal visual pass yet (the frame is only verified by geometry tests); `Rows` hit-testing ignores the panel's one-cell horizontal padding, so clicks on the padding select nothing.
+**Known issues:** the frame was checked in tmux at 140×30, 80×24 and with the help overlay, but not on a real desktop terminal; `Rows` hit-testing ignores the panel's one-cell horizontal padding, so clicks on the padding select nothing.
 
 **Open questions:** should the inspector be reachable on demand below 120 columns (toggle key) instead of being width-gated; should the chooser get a filter row once a library grows past a screenful.
