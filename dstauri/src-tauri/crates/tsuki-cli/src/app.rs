@@ -3,11 +3,13 @@
 //! All data access goes through `tsuki-core`, exactly like the desktop app:
 //! the TUI owns no SQL, no HTTP client and no yt-dlp process of its own.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::layout::Rect;
 use tokio::sync::mpsc;
 
 use tsuki_core::config::Config;
@@ -22,6 +24,7 @@ use tsuki_core::state::AppState;
 
 use crate::events::{Event, Level, Msg};
 use crate::format;
+use crate::layout::Geometry;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -91,7 +94,43 @@ pub enum PromptAction {
     NewSeries { download: bool },
     NewLibrarySeries,
     AddEpisode(i64),
-    ImportExisting { download: bool },
+}
+
+/// One library series offered by the append chooser.
+#[derive(Debug, Clone)]
+pub struct ChooserItem {
+    pub id: i64,
+    pub name: String,
+    pub episodes: i64,
+    pub queued: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChooserAction {
+    /// Append the marked (or all) remote episodes to a library series.
+    Append { download: bool },
+}
+
+/// A right-hand list of choices. Used instead of a free-text id prompt: the
+/// user sees every target, can click one, and cannot mistype an id.
+#[derive(Debug, Clone)]
+pub struct Chooser {
+    pub title: String,
+    /// What will be appended, e.g. `3 marked of 34 episodes`.
+    pub note: String,
+    pub items: Vec<ChooserItem>,
+    pub sel: usize,
+    pub action: ChooserAction,
+}
+
+impl Chooser {
+    fn move_by(&mut self, delta: isize) {
+        if self.items.is_empty() {
+            return;
+        }
+        let last = self.items.len() - 1;
+        self.sel = (self.sel as isize + delta).clamp(0, last as isize) as usize;
+    }
 }
 
 pub struct App {
@@ -102,6 +141,9 @@ pub struct App {
     pub help: bool,
     pub confirm: Option<Confirm>,
     pub prompt: Option<InputPrompt>,
+    pub chooser: Option<Chooser>,
+    /// Hit regions recorded by the last frame; read by `on_mouse`.
+    pub geometry: RefCell<Geometry>,
     pub toast: Option<(Level, String, Instant)>,
     pub busy: bool,
     pub dirty: bool,
@@ -156,6 +198,8 @@ impl App {
             help: false,
             confirm: None,
             prompt: None,
+            chooser: None,
+            geometry: RefCell::new(Geometry::default()),
             toast: None,
             busy: false,
             dirty: false,
@@ -606,6 +650,21 @@ impl App {
             return;
         }
 
+        if self.chooser.is_some() {
+            match key.code {
+                KeyCode::Esc | KeyCode::Char('q') => self.chooser = None,
+                KeyCode::Enter => self.chooser_confirm(),
+                KeyCode::Up | KeyCode::Char('k') => self.chooser_move(-1),
+                KeyCode::Down | KeyCode::Char('j') => self.chooser_move(1),
+                KeyCode::PageUp => self.chooser_move(-10),
+                KeyCode::PageDown => self.chooser_move(10),
+                KeyCode::Home => self.chooser_select(0),
+                KeyCode::End => self.chooser_select(usize::MAX),
+                _ => {}
+            }
+            return;
+        }
+
         if self.help {
             if matches!(key.code, KeyCode::Esc | KeyCode::Char('?') | KeyCode::Enter) {
                 self.help = false;
@@ -649,25 +708,22 @@ impl App {
             KeyCode::Char('q') => self.quit_or_back(),
             KeyCode::Char('?') => self.help = true,
             KeyCode::Tab => {
-                let index = self.screen as usize;
-                self.screen = Screen::ALL[(index + 1) % Screen::ALL.len()];
-                self.on_screen_enter();
+                let index = (self.screen as usize + 1) % Screen::ALL.len();
+                self.go_to(Screen::ALL[index]);
             }
             KeyCode::BackTab => {
-                let index = self.screen as usize;
                 let len = Screen::ALL.len();
-                self.screen = Screen::ALL[(index + len - 1) % len];
-                self.on_screen_enter();
+                let index = (self.screen as usize + len - 1) % len;
+                self.go_to(Screen::ALL[index]);
             }
-            KeyCode::Char('1') => self.screen = Screen::Library,
-            KeyCode::Char('2') => self.screen = Screen::Series,
-            KeyCode::Char('3') => {
-                self.screen = Screen::Explore;
-                self.on_screen_enter();
+            // Numbered jumps survive as silent accelerators for keyboards and
+            // Termux; the rail is the discoverable path.
+            KeyCode::Char(digit @ '1'..='6') => {
+                let index = digit as usize - '1' as usize;
+                if let Some(screen) = Screen::ALL.get(index) {
+                    self.go_to(*screen);
+                }
             }
-            KeyCode::Char('4') => self.screen = Screen::Downloads,
-            KeyCode::Char('5') => self.screen = Screen::Settings,
-            KeyCode::Char('6') => self.screen = Screen::Console,
             KeyCode::Char('r') => self.refresh_screen(),
             KeyCode::Char('j') => self.move_selection(1),
             KeyCode::Char('k') => self.move_selection(-1),
@@ -1126,20 +1182,7 @@ impl App {
                 }
                 'e' | 'E' => {
                     if self.remote.is_some() {
-                        self.prompt = Some(InputPrompt {
-                            label: format!(
-                                "append to library series id ({} )",
-                                self.library
-                                    .iter()
-                                    .map(|row| format!("{}:{}", row.id, row.name))
-                                    .collect::<Vec<_>>()
-                                    .join(", ")
-                            ),
-                            value: String::new(),
-                            action: PromptAction::ImportExisting {
-                                download: ch == 'E',
-                            },
-                        });
+                        self.open_append_chooser(ch == 'E');
                     }
                 }
                 'b' => self.remote = None,
@@ -1294,14 +1337,199 @@ impl App {
             PromptAction::NewSeries { download } => self.import(prompt.value, download, None),
             PromptAction::NewLibrarySeries => self.create_library_series(prompt.value),
             PromptAction::AddEpisode(series_id) => self.add_episode(series_id, prompt.value),
-            PromptAction::ImportExisting { download } => match prompt.value.trim().parse::<i64>() {
-                Ok(series_id) => self.import(String::new(), download, Some(series_id)),
-                Err(_) => self.send(Msg::Toast(
-                    Level::Warn,
-                    "Enter the numeric id shown beside a library series.".to_string(),
-                )),
-            },
         }
+    }
+
+    /// Open the right-hand chooser for "append these episodes to a library
+    /// series". Replaces the old free-text id prompt, which listed ids inline
+    /// and could be mistyped.
+    fn open_append_chooser(&mut self, download: bool) {
+        let Some(remote) = self.remote.as_ref() else {
+            return;
+        };
+        if self.library.is_empty() {
+            self.send(Msg::Toast(
+                Level::Warn,
+                "No library series yet — add this one with a first.".to_string(),
+            ));
+            return;
+        }
+        let note = if self.marked_remote.is_empty() {
+            format!("all {} episodes", remote.episodes.len())
+        } else {
+            format!(
+                "{} marked of {} episodes",
+                self.marked_remote.len(),
+                remote.episodes.len()
+            )
+        };
+        let items: Vec<ChooserItem> = self
+            .library
+            .iter()
+            .map(|row| ChooserItem {
+                id: row.id,
+                name: row.name.clone(),
+                episodes: row.total_episodes,
+                queued: row.queued_episodes,
+            })
+            .collect();
+        self.chooser = Some(Chooser {
+            title: if download {
+                "Append and download".to_string()
+            } else {
+                "Append to series".to_string()
+            },
+            note,
+            items,
+            sel: 0,
+            action: ChooserAction::Append { download },
+        });
+    }
+
+    fn chooser_move(&mut self, delta: isize) {
+        if let Some(chooser) = self.chooser.as_mut() {
+            chooser.move_by(delta);
+        }
+    }
+
+    fn chooser_select(&mut self, index: usize) {
+        if let Some(chooser) = self.chooser.as_mut()
+            && !chooser.items.is_empty()
+        {
+            chooser.sel = index.min(chooser.items.len() - 1);
+        }
+    }
+
+    fn chooser_confirm(&mut self) {
+        let Some(chooser) = self.chooser.take() else {
+            return;
+        };
+        let Some(item) = chooser.items.get(chooser.sel) else {
+            self.send(Msg::Toast(Level::Warn, "No series selected.".to_string()));
+            return;
+        };
+        match chooser.action {
+            ChooserAction::Append { download } => {
+                self.send(Msg::Toast(
+                    Level::Info,
+                    format!("appending to {} (#{})", item.name, item.id),
+                ));
+                self.import(String::new(), download, Some(item.id));
+            }
+        }
+    }
+
+    /// Pointer input. Geometry comes from the last painted frame, so clicks
+    /// and rows cannot drift apart.
+    pub fn on_mouse(&mut self, mouse: MouseEvent, size: Rect) {
+        let geometry = self.geometry.borrow().clone();
+        let (column, row) = (mouse.column, mouse.row);
+
+        if column >= size.width || row >= size.height {
+            return;
+        }
+
+        match mouse.kind {
+            MouseEventKind::ScrollUp => {
+                self.scroll_focused(-3);
+                return;
+            }
+            MouseEventKind::ScrollDown => {
+                self.scroll_focused(3);
+                return;
+            }
+            MouseEventKind::Down(MouseButton::Right) => {
+                self.mouse_back();
+                return;
+            }
+            MouseEventKind::Down(MouseButton::Left) => {}
+            _ => return,
+        }
+
+        if self.help {
+            self.help = false;
+            return;
+        }
+
+        if self.confirm.is_some() {
+            for (confirm, rect) in &geometry.confirm {
+                if crate::layout::contains(*rect, column, row) {
+                    if *confirm {
+                        if let Some(confirm) = self.confirm.take() {
+                            self.run_pending(confirm.action);
+                        }
+                    } else {
+                        self.confirm = None;
+                    }
+                    return;
+                }
+            }
+            return;
+        }
+
+        // Text entry stays keyboard-only; a stray click must not submit it.
+        if self.prompt.is_some() {
+            return;
+        }
+
+        if let Some(chooser) = geometry.chooser {
+            if let Some(index) = chooser.index_at(column, row) {
+                if self.chooser.as_ref().is_some_and(|open| open.sel == index) {
+                    self.chooser_confirm();
+                } else {
+                    self.chooser_select(index);
+                }
+                return;
+            }
+            self.chooser = None;
+            return;
+        }
+
+        for (screen, rect) in &geometry.nav {
+            if crate::layout::contains(*rect, column, row) {
+                self.go_to(*screen);
+                return;
+            }
+        }
+
+        if let Some(rows) = geometry.rows
+            && let Some(index) = rows.index_at(column, row)
+        {
+            if self.selected() == index {
+                self.activate();
+            } else {
+                self.set_selected(index);
+            }
+        }
+    }
+
+    /// Rail / tab-strip click, and the numbered accelerators.
+    fn go_to(&mut self, screen: Screen) {
+        self.screen = screen;
+        self.on_screen_enter();
+    }
+
+    /// Wheel: scroll the console when it owns the screen, otherwise move the
+    /// focused list by three rows.
+    fn scroll_focused(&mut self, delta: isize) {
+        if let Some(chooser) = self.chooser.as_mut() {
+            chooser.move_by(delta);
+            return;
+        }
+        if self.screen == Screen::Console {
+            self.scroll_console(delta);
+            return;
+        }
+        self.move_selection(delta);
+    }
+
+    /// Right click mirrors Esc: dismiss the chooser, then feedback, then back
+    /// out one level.
+    fn mouse_back(&mut self) {
+        if self.chooser.take().is_some() {
+            return;
+        }
+        self.escape();
     }
 
     fn create_library_series(&self, name: String) {
@@ -1567,6 +1795,11 @@ impl App {
     fn queue_key(&self) -> Option<i64> {
         let ids: Vec<i64> = self.queue.keys().copied().collect();
         ids.get(self.queue_sel).copied()
+    }
+
+    /// The queue row under the cursor, for the inspector.
+    pub fn selected_queue_row(&self) -> Option<&DownloadSnapshot> {
+        self.queue_key().and_then(|id| self.queue.get(&id))
     }
 
     fn change_concurrency(&self, delta: isize) {

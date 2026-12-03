@@ -50,8 +50,14 @@ pub fn panel_counted(
     focused: bool,
 ) -> Block<'static> {
     let right = right.into();
-    panel(title, focused)
-        .title_top(Line::from(Span::styled(right, Theme::muted())).alignment(Alignment::Right))
+    let block = panel(title, focused);
+    if right.is_empty() {
+        return block;
+    }
+    // One trailing cell so the count never touches the corner glyph.
+    block.title_top(
+        Line::from(Span::styled(format!("{right} "), Theme::muted())).alignment(Alignment::Right),
+    )
 }
 
 fn key_span(key: &str) -> Span<'static> {
@@ -81,7 +87,7 @@ pub fn hints(hints: &[(&str, &str)], area: Rect, frame: &mut Frame<'_>) {
     while hint_width(&visible) > width && visible.len() > 2 {
         visible.remove(visible.len() - 2);
     }
-    let separator = if theme::ascii() { " | " } else { " · " };
+    let separator = if theme::ascii() { " |" } else { " ·" };
     let mut spans: Vec<Span<'static>> = Vec::new();
     for (index, (key, label)) in visible.iter().enumerate() {
         if index > 0 {

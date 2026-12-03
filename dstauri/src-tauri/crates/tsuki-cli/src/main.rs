@@ -8,6 +8,7 @@
 mod app;
 mod events;
 mod format;
+mod layout;
 mod paths;
 mod screens;
 mod theme;
@@ -80,8 +81,6 @@ ENV:
 
 KEYS:
   ?            help / key map
-  1–6          jump to Library / Series / Explore / Downloads / Settings / Console
-  Tab / S-Tab  next / previous screen
   ↑ ↓ / j k    move selection (Space marks on multi-select screens)
   PgUp / PgDn  jump ten rows (Ctrl+D / Ctrl+U also work)
   Enter        open / confirm / edit
@@ -89,6 +88,13 @@ KEYS:
   Esc          dismiss a message, clear a filter, then go back
   q            back one level; quit at the top level
   Ctrl+C       quit from anywhere
+  1–6 / Tab    jump between screens (clicking the rail is the main path)
+
+MOUSE:
+  click nav    switch screen
+  click row    select · click again to open
+  wheel        scroll the focused list (console on the Console screen)
+  right click  back one level (same as Esc)
 "
     }
 }
@@ -190,7 +196,27 @@ async fn run(options: Options) -> Result<(), String> {
     }
 
     let mut terminal = ratatui::init();
+    // Mouse is an accelerator, never the only way to reach anything; the key
+    // map in `?` stays complete. Capture is released before the screen is
+    // restored — and by a panic hook — so the user's terminal is left exactly
+    // as we found it.
+    let _ = ratatui::crossterm::execute!(
+        std::io::stdout(),
+        ratatui::crossterm::event::EnableMouseCapture
+    );
+    let previous_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = ratatui::crossterm::execute!(
+            std::io::stdout(),
+            ratatui::crossterm::event::DisableMouseCapture
+        );
+        previous_hook(info);
+    }));
     let result = EventLoop::new(state, tx, rx).run(&mut terminal).await;
+    let _ = ratatui::crossterm::execute!(
+        std::io::stdout(),
+        ratatui::crossterm::event::DisableMouseCapture
+    );
     ratatui::restore();
 
     result

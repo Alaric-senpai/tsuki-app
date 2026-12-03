@@ -591,5 +591,21 @@ The TUI never hit it because its `main` is `#[tokio::main]`.
 crate fallback). Added `manager_constructs_without_a_current_runtime`, which builds the manager from a plain
 `#[test]` with a lazy SQLite pool, reproducing the startup condition.
 
-**Not shipped yet:** fix is on branch `1.1.5-hotfix.1`; merge and the manual `v1.1.5-hotfix.1` release are
-waiting on the user's go-ahead.
+**Shipped in:** `v1.1.5-hotfix.1` (merged in #9, released together with the CLI redesign below).
+
+## 1.1.5 CLI redesign session — 2026-12-03
+
+**Done (merged in #10, shipped in `v1.1.5-hotfix.1`):**
+
+- **New shell.** Every screen now draws the same frame: a brand row (version, library totals, live queue telemetry), a horizontal rule, a left **navigation rail** with per-screen counts, the working pane, a contextual **inspector** on the right, a status line and width-aware key hints. The rail collapses into a one-row tab strip below 96 columns; the inspector only appears at 120+ columns so it never squeezes the list.
+- **`layout.rs`.** Shell geometry, nav item rects, `Rows` (visible-window hit testing for tables and lists) and the per-frame `Geometry` record now live in one module with unit tests. The renderer records what it actually painted; `App::on_mouse` only reads that record, so hit regions cannot drift from the frame.
+- **Mouse.** Click a rail item to switch screens; click a row to select it and click again to open it; the wheel scrolls the focused list (or the console); right click mirrors `Esc`. Capture is enabled around the loop, disabled before restore, and also released from a panic hook so a crash cannot leave the terminal in mouse mode. Text entry stays keyboard-only — a stray click can never submit a prompt.
+- **Append chooser.** `e`/`E` on a remote series used to open a free-text prompt listing ids inline. It now opens a **right-hand chooser** listing every library series (id, name, episode count, queued count) with the append note above it; arrows/`j`/`k` move, `Enter` or a second click picks, `Esc`/right click cancels. `PromptAction::ImportExisting` is gone.
+- **Per-screen inspectors.** Series, episode, catalog card, remote series, queue job, setting and console each get a details pane instead of the old inline columns only.
+- Numbered jumps (`1`–`6`) and `Tab` survive as silent accelerators for keyboards and Termux, but they now route through the same `go_to` as a rail click, so `4`/`5` load their screen data too. They are documented as a secondary path, not the primary one.
+
+**Gates (local, cheap checks only):** `cargo fmt --all -- --check` clean; `cargo check -p tsuki-cli --offline --all-targets` clean with no warnings; `cargo test -p tsuki-cli` 13 passed (4 new layout tests). Full workspace gates run on GitHub Actions per `test.md`.
+
+**Known issues:** the frame was checked in tmux at 140×30, 80×24 and with the help overlay, but not on a real desktop terminal; `Rows` hit-testing ignores the panel's one-cell horizontal padding, so clicks on the padding select nothing.
+
+**Open questions:** should the inspector be reachable on demand below 120 columns (toggle key) instead of being width-gated; should the chooser get a filter row once a library grows past a screenful.
