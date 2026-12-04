@@ -65,13 +65,18 @@ implementation.
   cheaper than the catalog scrape; keep scraping, revisit only if the card
   markup changes.
 
-## Not yet done
+## Outcome
 
-- Rank the mirror options by host and verify each resolves to a direct media
-  URL (only the first option was decoded; no player JS was followed).
-- Confirm whether `mctnx` download links are direct files, hosters, or
-  the same embeds.
-- Decide the media-id scheme (post id `rel` vs slug) and whether episode URLs
-  carry a stable id.
-- Write `dstauri/docs/decisions/animekhor.md` and, if accepted, the source
-  module + fixture tests.
+Analysis finished: `dstauri/docs/decisions/animekhor.md` records the verified
+parse rules, the nine-or-ten mirror inventory, the adfly→mir.cr download dead
+end, the range-episode shape, and the WP REST finding. Verdict: keep the
+existing module, close three gaps (emit `status`/`type`/`order`, plumb
+`sub`/`studio`, add a range-episode fixture).
+
+Still open, and deliberately not guessed:
+
+- Which of the six non-DonghuaStream mirror hosts yt-dlp can actually extract
+  (no measurements taken; they stay in the generic rank bucket).
+- Whether the site ever splits a range page into per-episode videos.
+- Any Cloudflare challenge behaviour under parallel load (only sequential,
+  1.05 s-spaced requests were made).
