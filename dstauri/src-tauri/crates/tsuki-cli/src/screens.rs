@@ -353,6 +353,7 @@ fn render_footer(app: &App, frame: &mut Frame<'_>, area: Rect) {
         Screen::Explore => &[
             ("Enter", "open"),
             ("/", "search"),
+            ("S", "source"),
             ("g", "genre"),
             ("o", "sort"),
             ("n", "page"),
@@ -603,8 +604,12 @@ fn render_explore(app: &App, frame: &mut Frame<'_>, area: Rect, geometry: &mut G
     frame.render_widget(Paragraph::new(filter_strip(app)), chunks[0]);
 
     let page = app.explore.as_ref();
+    let source_label = crate::app::EXPLORE_SOURCES
+        .iter()
+        .find(|(key, _)| *key == app.explore_source)
+        .map_or("Explore", |(_, label)| *label);
     let block = widgets::panel_counted(
-        "Explore · DonghuaStream",
+        &format!("Explore · {source_label}"),
         page.map_or_else(String::new, |page| {
             format!("page {} · {} results", page.page, page.total)
         }),
@@ -683,10 +688,14 @@ fn filter_strip(app: &App) -> Line<'static> {
     push("genre", &app.explore_filters.genre);
     push("status", &app.explore_filters.status);
     push("type", &app.explore_filters.kind);
-    push("season", &app.explore_extras.season);
-    push("studio", &app.explore_extras.studio);
-    push("subs", &app.explore_extras.sub);
-    push("sort", crate::app::ORDERS[app.order_index].0);
+    // Season/studio/subtitle and sort are DonghuaStream-only; other sources
+    // ignore them, so showing them would be a lie.
+    if app.explore_source == "donghuastream" {
+        push("season", &app.explore_extras.season);
+        push("studio", &app.explore_extras.studio);
+        push("subs", &app.explore_extras.sub);
+        push("sort", crate::app::ORDERS[app.order_index].0);
+    }
     if !app.explore_query.trim().is_empty() {
         push("search", &app.explore_query);
     }
@@ -1472,11 +1481,12 @@ fn render_help(frame: &mut Frame<'_>, area: Rect) {
         (
             "Explore",
             &[
-                ("/", "search DonghuaStream"),
+                ("/", "search the active source"),
+                ("S", "cycle source (DonghuaStream, AnimeCube, AnimeKhor)"),
                 ("n / p", "next / previous page"),
                 ("o", "cycle the sort order"),
                 ("g s t", "genre, status, type"),
-                ("y u v", "season, studio, subtitles"),
+                ("y u v", "season, studio, subtitles (DonghuaStream)"),
                 ("e / E", "append to a series (E queues)"),
             ],
         ),
