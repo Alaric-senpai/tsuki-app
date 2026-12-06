@@ -1,0 +1,19 @@
+{
+  "releaseId": "rel_1796552840193_9e4c98470bbc",
+  "cacheGrant": null,
+  "sources": [
+    {
+      "platform": "dailymotion",
+      "videoId": "xc2ur5i",
+      "quality": "4K",
+      "privateId": "k6icsqfvwHPoc8NqDl4"
+    }
+  ],
+  "capability": {
+    "accessState": "available"
+  },
+  "playbackPublic": null,
+  "playbackCapabilityToken": null,
+  "playbackCapabilityExpiresAt": null,
+  "seasonVersion": "182ITppgbd8c"
+}
