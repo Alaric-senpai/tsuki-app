@@ -609,3 +609,20 @@ crate fallback). Added `manager_constructs_without_a_current_runtime`, which bui
 **Known issues:** the frame was checked in tmux at 140×30, 80×24 and with the help overlay, but not on a real desktop terminal; `Rows` hit-testing ignores the panel's one-cell horizontal padding, so clicks on the padding select nothing.
 
 **Open questions:** should the inspector be reachable on demand below 120 columns (toggle key) instead of being width-gated; should the chooser get a filter row once a library grows past a screenful.
+
+## 1.1.6 session — 2026-12-06
+
+**Done (branch `feat/1.1.6`):**
+
+- **AnimeCube research finished** (`research/animecube/`, decision doc `dstauri/docs/decisions/animecube.md`). The sources endpoint is anonymous with `X-Obf`; the payload is AES-GCM keyed by `SHA-256(X-Obf)`. 35 logged requests, decrypted evidence committed under `research/animecube/evidence/decoded/`.
+- **AnimeCube playback wired.** `sources/animecube_live/resolver.rs` now requests `/api/watch/<code>/sources`, decrypts the envelope and maps Dailymotion sources to yt-dlp. Internal (Anex) playback and the site download capability are deliberately not implemented (entitlement-gated).
+- **Source scope narrowed** to the three verified sources (DonghuaStream, AnimeCube, AnimeKhor) in `explore::SOURCE_KEYS` / `source_infos`; the other clients stay compiled.
+- **CLI Explore is multi-source.** `S` cycles the three sources; filters reload per source; DonghuaStream-only filters are hidden elsewhere.
+- **Temp hygiene.** Private `TMPDIR` for spawned yt-dlp (`downloader/tmp.rs`), hourly cleaner for stale `_MEI*` dirs and abandoned `.part`/`.ytdl`/`.temp`/`.frag` files.
+- **Explore dropdown fixed** (`onSelect` → `onClick`) in the source picker and the episode actions menu.
+
+**Gates (local):** `cargo fmt --all -- --check` clean; `cargo check -p tsuki-core -p tsuki-cli --offline` clean; `cargo test -p tsuki-core --offline downloader::tmp` 3 passed; `bun run typecheck` and `bun run lint` clean. Full clippy/test/build run on GitHub Actions per `test.md`.
+
+**Known issues:** Rumble sources are skipped until verified; AnimeCube media ids still hash the page URL (`ac-<digest>`) rather than `ac-<episodeCode>`; the player was not exercised on a desktop compositor.
+
+**Open questions:** adopt `ac-<episodeCode>` ids (breaks existing archive tags unless migrated)? Offer a mirror picker when several AnimeCube sources exist?

@@ -234,9 +234,9 @@ impl DownloadManager {
 
         let worker = Arc::new(Worker {
             background_notifications: Arc::clone(&background_notifications),
-            db,
+            db: db.clone(),
             events: Arc::clone(&events),
-            data_dir,
+            data_dir: data_dir.clone(),
             snapshots: Arc::clone(&snapshots),
             cancels: Arc::clone(&cancels),
             paused_jobs: Arc::clone(&paused_jobs),
@@ -257,6 +257,11 @@ impl DownloadManager {
         // "there is no reactor running". `runtime::spawn` uses the handle the
         // host installed, the current thread's runtime, or its own fallback.
         crate::runtime::spawn(actor.run(receiver));
+
+        // Keep the private temp root and abandoned `.part`/`.ytdl` files from
+        // growing without bound. Runs on the shared runtime, so it also works
+        // when the manager is built outside one.
+        crate::downloader::tmp::spawn_cleaner(db.clone(), data_dir.clone());
 
         Self {
             commands,

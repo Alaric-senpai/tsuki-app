@@ -32,16 +32,22 @@ use crate::sources::wowtopix;
 use crate::state::AppState;
 
 /// Every source key Explore accepts, in the order the dropdown lists them.
-pub const SOURCE_KEYS: [&str; 8] = [
+///
+/// Only sources whose catalog and playback have been verified end to end are
+/// offered. The remaining clients stay compiled (and their modules tested) but
+/// are hidden until they get the same research treatment.
+pub const SOURCE_KEYS: [&str; 3] = [
     donghuastream::SOURCE_KEY,
     animecube_live::SOURCE_KEY,
     animekhor::SOURCE_KEY,
-    dongsub::SOURCE_KEY,
-    lmanime::SOURCE_KEY,
-    wowtopix::SOURCE_KEY,
-    luciferdonghua::SOURCE_KEY,
-    animexin::SOURCE_KEY,
 ];
+
+/// True when Explore may talk to this source.
+pub fn is_supported_source(key: &str) -> bool {
+    SOURCE_KEYS
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(key))
+}
 
 /// One entry in the source picker.
 #[derive(Debug, Clone, Serialize)]
@@ -71,7 +77,7 @@ pub struct SourceImportResult {
 
 /// Sources offered by the Explore picker.
 pub fn source_infos(youtube_enabled: bool) -> Vec<SourceInfo> {
-    vec![
+    let mut sources = vec![
         SourceInfo {
             key: "donghuastream".to_string(),
             label: "DonghuaStream".to_string(),
@@ -90,47 +96,16 @@ pub fn source_infos(youtube_enabled: bool) -> Vec<SourceInfo> {
             available: true,
             note: "No account needed.".to_string(),
         },
-        SourceInfo {
-            key: dongsub::SOURCE_KEY.to_string(),
-            label: "DongSub".to_string(),
-            available: true,
-            note: "Catalog and downloads. No account needed.".to_string(),
-        },
-        SourceInfo {
-            key: lmanime::SOURCE_KEY.to_string(),
-            label: "LMAnime".to_string(),
-            available: true,
-            note: "Catalog and downloads. No account needed.".to_string(),
-        },
-        SourceInfo {
-            key: wowtopix::SOURCE_KEY.to_string(),
-            label: "WowtPix".to_string(),
-            available: true,
-            note: "Catalog and downloads. No account needed.".to_string(),
-        },
-        SourceInfo {
-            key: luciferdonghua::SOURCE_KEY.to_string(),
-            label: "Lucifer Donghua".to_string(),
-            available: true,
-            note: "Also covers Mister Donghua. No account needed.".to_string(),
-        },
-        SourceInfo {
-            key: animexin::SOURCE_KEY.to_string(),
-            label: "AnimeXin".to_string(),
-            available: true,
-            note: "Catalog and downloads. No account needed.".to_string(),
-        },
-        SourceInfo {
+    ];
+    if youtube_enabled {
+        sources.push(SourceInfo {
             key: "youtube".to_string(),
             label: "YouTube".to_string(),
-            available: youtube_enabled,
-            note: if youtube_enabled {
-                "Opted in. Search runs only when you submit a query.".to_string()
-            } else {
-                "Optional source — enable YouTube and add an API key in Settings.".to_string()
-            },
-        },
-    ]
+            available: true,
+            note: "Needs a YouTube Data API key in Settings.".to_string(),
+        });
+    }
+    sources
 }
 
 /// Reject a source key that no scraper owns.
@@ -567,15 +542,20 @@ mod tests {
     }
 
     #[test]
-    fn all_new_sources_are_allowed() {
+    fn only_verified_sources_are_allowed() {
         assert!(ensure_source("animekhor").is_ok());
         assert!(ensure_source("donghuastream").is_ok());
         assert!(ensure_source(animecube_live::SOURCE_KEY).is_ok());
-        assert!(ensure_source(dongsub::SOURCE_KEY).is_ok());
-        assert!(ensure_source(lmanime::SOURCE_KEY).is_ok());
-        assert!(ensure_source(wowtopix::SOURCE_KEY).is_ok());
-        assert!(ensure_source(luciferdonghua::SOURCE_KEY).is_ok());
-        assert!(ensure_source(animexin::SOURCE_KEY).is_ok());
+        // Clients stay compiled but are hidden until they are verified.
+        for unverified in [
+            dongsub::SOURCE_KEY,
+            lmanime::SOURCE_KEY,
+            wowtopix::SOURCE_KEY,
+            luciferdonghua::SOURCE_KEY,
+            animexin::SOURCE_KEY,
+        ] {
+            assert!(ensure_source(unverified).is_err(), "{unverified}");
+        }
     }
 
     #[test]

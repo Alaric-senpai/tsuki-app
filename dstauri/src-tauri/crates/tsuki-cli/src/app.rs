@@ -172,6 +172,8 @@ pub struct App {
     pub explore_page: usize,
     pub explore_filters: CatalogQuery,
     pub explore_extras: CatalogExtras,
+    /// Source key Explore talks to. Only verified sources are offered.
+    pub explore_source: String,
     pub order_index: usize,
     pub remote: Option<SourceSeries>,
     pub remote_sel: usize,
@@ -222,6 +224,7 @@ impl App {
             explore_page: 1,
             explore_filters: CatalogQuery::default(),
             explore_extras: CatalogExtras::default(),
+            explore_source: EXPLORE_SOURCES[0].0.to_string(),
             order_index: 0,
             remote: None,
             remote_sel: 0,
@@ -380,8 +383,9 @@ impl App {
     fn load_explore_filters(&self) {
         let state = Arc::clone(&self.state);
         let tx = self.tx.clone();
+        let source = self.explore_source.clone();
         tokio::spawn(async move {
-            match explore::filters(&state, "donghuastream", false).await {
+            match explore::filters(&state, &source, false).await {
                 Ok(filters) => {
                     let _ = tx.send(Event::Message(Msg::Filters(filters)));
                 }
@@ -400,6 +404,7 @@ impl App {
         let filters = self.explore_filters.clone();
         let extras = self.explore_extras.clone();
         let order = ORDERS[self.order_index].0.to_string();
+        let source = self.explore_source.clone();
         self.send(Msg::Busy(true));
         tokio::spawn(async move {
             let catalog = CatalogQuery {
@@ -411,7 +416,7 @@ impl App {
                 page,
                 limit: 24,
             };
-            match explore::catalog_with(&state, "donghuastream", catalog, extras, false).await {
+            match explore::catalog_with(&state, &source, catalog, extras, false).await {
                 Ok(result) => {
                     let _ = tx.send(Event::Message(Msg::Explore(result)));
                 }
@@ -423,12 +428,32 @@ impl App {
         });
     }
 
+    /// Switch Explore to the next verified source and reload its catalog.
+    fn cycle_explore_source(&mut self) {
+        let index = EXPLORE_SOURCES
+            .iter()
+            .position(|(key, _)| *key == self.explore_source)
+            .unwrap_or(0);
+        let (key, label) = EXPLORE_SOURCES[(index + 1) % EXPLORE_SOURCES.len()];
+        self.explore_source = key.to_string();
+        self.explore = None;
+        self.remote = None;
+        self.explore_sel = 0;
+        self.explore_page = 1;
+        self.explore_filters = CatalogQuery::default();
+        self.explore_extras = CatalogExtras::default();
+        self.load_explore_filters();
+        self.search();
+        self.send(Msg::Toast(Level::Info, format!("source: {label}")));
+    }
+
     fn open_remote(&self, id: String) {
         let state = Arc::clone(&self.state);
         let tx = self.tx.clone();
+        let source = self.explore_source.clone();
         self.send(Msg::Busy(true));
         tokio::spawn(async move {
-            match explore::series(&state, "donghuastream", &id, false).await {
+            match explore::series(&state, &source, &id, false).await {
                 Ok(result) => {
                     let _ = tx.send(Event::Message(Msg::Remote(result)));
                 }
@@ -464,7 +489,7 @@ impl App {
                 .collect()
         };
         let request = explore::ImportRequest {
-            source: "donghuastream".to_string(),
+            source: self.explore_source.clone(),
             id: card.id.clone(),
             episode_urls: urls,
             download,
@@ -1119,6 +1144,7 @@ impl App {
                 _ => {}
             },
             Screen::Explore => match ch {
+                'S' => self.cycle_explore_source(),
                 '/' => {
                     self.prompt = Some(InputPrompt {
                         label: "search".to_string(),
@@ -1876,6 +1902,14 @@ pub const ORDERS: [(&str, &str); 6] = [
     ("popular", "popular"),
     ("title", "title"),
     ("titlereverse", "title reverse"),
+];
+/// Sources Explore offers, in cycle order. Mirrors
+/// `tsuki_core::explore::SOURCE_KEYS`; the CLI cannot depend on the Tauri app,
+/// so the list is repeated here with the display labels.
+pub const EXPLORE_SOURCES: [(&str, &str); 3] = [
+    ("donghuastream", "DonghuaStream"),
+    ("animecube_live", "AnimeCube"),
+    ("animekhor", "AnimeKhor"),
 ];
 
 #[cfg(test)]

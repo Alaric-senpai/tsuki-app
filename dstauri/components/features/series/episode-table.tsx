@@ -84,7 +84,7 @@ function EpisodeActions({ episode }: { episode: EpisodeRowData }) {
             View series
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => setShowReplacement(true)}>
+        <DropdownMenuItem onClick={() => setShowReplacement(true)}>
           <Link2Icon className="size-3.5 text-primary" />
           Replacement options
         </DropdownMenuItem>

@@ -1,238 +1,285 @@
 //! Resolve an animecube.live episode page to a direct playable media URL.
 //!
-//! Evidence captured 2026-11-28: `/watch/<code>` HTML contains no direct media
-//! URL; `/api/anime-sources-versions` answers HTTP 410 and
-//! `/api/watch/<code>/sources` answers HTTP 403 for anonymous requests, while
-//! `/api/download/ticket` answers HTTP 401. The resolver therefore only
-//! returns a target when the page itself exposes one (old embeds, mirrors or
-//! future layout changes); otherwise it fails early with a copyable, friendly
-//! error instead of handing a raw page to yt-dlp (which reports
-//! `Unsupported URL`).
+//! Evidence captured 2026-12-06 (`research/animecube/`, decision doc
+//! `dstauri/docs/decisions/animecube.md`): the public client resolves playback
+//! through `GET /api/watch/<episodeCode>/sources` with an `X-Obf` header (32
+//! lowercase hex chars). The response is a base64 AES-256-GCM envelope whose
+//! key is `SHA-256(X-Obf)` and whose first 12 bytes are the nonce. Decrypted,
+//! it lists `{platform, videoId, quality, …}` source objects.
+//!
+//! This is obfuscation, not authentication: the client always decrypts its own
+//! response. Only third-party sources (Dailymotion today) are used; the
+//! internal "Anex" player is entitlement-gated and never attempted.
 
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
-
-use regex::Regex;
+use aes_gcm::aead::{Aead, KeyInit};
+use aes_gcm::{Aes256Gcm, Nonce};
+use base64::Engine;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::error::AppError;
 use crate::media_ids;
-use crate::sources::{ResolvedMedia, absolute_media_url, fetch_text, is_hls_url};
+use crate::sources::{ResolvedMedia, fetch_text_with_headers, is_hls_url};
 
-use super::SOURCE_KEY;
+use super::{BASE, SOURCE_KEY};
 
-fn re(pattern: &str) -> Option<Regex> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<Regex>>>> = OnceLock::new();
-    let map = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut map = match map.lock() {
-        Ok(guard) => guard,
-        Err(poisoned) => poisoned.into_inner(),
-    };
-    if let Some(cached) = map.get(pattern) {
-        return cached.clone();
+/// Header the browser client sends with the sources request.
+pub const OBF_HEADER: &str = "X-Obf";
+
+/// 32 lowercase hex chars. The value only salts the response key and is sent
+/// back on the same request, so OS-seeded `RandomState` entropy is enough.
+pub fn obf_token() -> String {
+    use std::hash::{BuildHasher, Hasher};
+
+    fn draw(salt: u64) -> u64 {
+        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+        hasher.write_u64(salt);
+        hasher.write_u32(std::process::id());
+        hasher.finish()
     }
-    let compiled = Regex::new(pattern).ok();
-    map.insert(pattern.to_string(), compiled.clone());
-    compiled
+    format!("{:016x}{:016x}", draw(0), draw(1))
 }
 
-fn decode_entities(input: &str) -> String {
-    input
-        .replace("&#x27;", "'")
-        .replace("&#039;", "'")
-        .replace("&quot;", "\"")
-        .replace("&amp;", "&")
-        .replace("&#38;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&nbsp;", " ")
+/// Extract the 7-char episode code from `/watch/<code>` (any query string).
+pub fn episode_code(page_url: &str) -> Option<String> {
+    let path = page_url.split(['?', '#']).next()?.trim_end_matches('/');
+    let code = path.rsplit('/').next()?.trim();
+    let valid = (5..=32).contains(&code.len())
+        && code
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_');
+    valid.then(|| code.to_string())
 }
 
-/// `geo.dailymotion.com/player/<player>.html?video=<id>`,
-/// `dailymotion.com/embed/video/<id>`, `dai.ly/<id>` and plain
-/// `dailymotion.com/video/<id>` all become one canonical, yt-dlp-friendly URL.
-pub fn dailymotion_direct(raw: &str) -> Option<(String, String)> {
-    let trimmed = raw.trim();
-    let video = re(r#"(?i)[?&]video=([0-9A-Za-z]+)"#)
-        .and_then(|regex| regex.captures(trimmed))
-        .map(|caps| caps[1].to_string())
-        .or_else(|| {
-            re(r"(?i)(?:dailymotion\.com/(?:embed/)?video/|dai\.ly/)([0-9A-Za-z]+)")
-                .and_then(|regex| regex.captures(trimmed))
-                .map(|caps| caps[1].to_string())
+/// Decrypt the `{success, data:{d}}` envelope and return the source list.
+pub fn decrypt_sources(body: &str, obf: &str) -> Result<Vec<Value>, AppError> {
+    let payload: Value = serde_json::from_str(body).map_err(|err| {
+        AppError::source_with(
+            "animecube.live returned an unreadable source payload.",
+            err.to_string(),
+        )
+    })?;
+    let blob = payload
+        .get("data")
+        .and_then(|data| data.get("d"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            AppError::source_with(
+                "animecube.live did not include any playback sources.",
+                body.chars().take(200).collect::<String>(),
+            )
         })?;
-    if !trimmed.to_ascii_lowercase().contains("dailymotion")
-        && !trimmed.to_ascii_lowercase().contains("dai.ly")
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(blob.trim())
+        .map_err(|err| {
+            AppError::source_with(
+                "animecube.live returned an unreadable source payload.",
+                err.to_string(),
+            )
+        })?;
+    if bytes.len() <= 12 {
+        return Err(AppError::source_with(
+            "animecube.live returned a truncated source payload.",
+            format!("{} bytes", bytes.len()),
+        ));
+    }
+    let digest = Sha256::digest(obf.as_bytes());
+    let cipher = Aes256Gcm::new_from_slice(&digest).expect("SHA-256 is always 32 bytes");
+    let nonce = Nonce::try_from(&bytes[..12]).expect("a 12-byte nonce");
+    let plain = cipher.decrypt(&nonce, &bytes[12..]).map_err(|err| {
+        AppError::source_with(
+            "animecube.live could not decode this episode's sources.",
+            err.to_string(),
+        )
+    })?;
+    let value: Value = serde_json::from_slice(&plain).map_err(|err| {
+        AppError::source_with(
+            "animecube.live returned an invalid source list.",
+            err.to_string(),
+        )
+    })?;
+    Ok(value
+        .get("sources")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default())
+}
+
+/// Map one source object to a yt-dlp-friendly URL and platform name.
+///
+/// Inactive, superseded and internal (Anex) entries are skipped; Rumble is
+/// accepted by the schema but its URL shape is unverified, so it is skipped
+/// rather than guessed.
+pub fn source_target(source: &Value) -> Option<(String, String)> {
+    if source.get("inactive").and_then(Value::as_bool) == Some(true)
+        || source.get("supersededByVideoId").is_some()
     {
         return None;
     }
-    Some((
-        format!("https://www.dailymotion.com/video/{video}"),
-        "dailymotion".to_string(),
-    ))
-}
-
-/// Candidate media URLs in document order: embeds, `<video>/<source>` tags,
-/// lazy-loaded attributes and JSON `url` fields from the page's RSC payload.
-pub fn media_candidates(html: &str) -> Vec<String> {
-    let Some(attr) = re(r#"(?is)\b(?:src|data-src|data-video|data-url|value)\s*=\s*"([^"]+)""#)
-    else {
-        return Vec::new();
-    };
-    let Some(json_url) = re(r#"(?i)\\?"url\\?"\s*:\s*\\?"(https?:[^"\\]+)""#) else {
-        return Vec::new();
-    };
-    let mut found = Vec::new();
-    for caps in attr.captures_iter(html) {
-        let value = decode_entities(&caps[1]).trim().to_string();
-        if value.is_empty() || value == "about:blank" || value.starts_with("data:") {
-            continue;
-        }
-        if !found.contains(&value) {
-            found.push(value);
-        }
+    let platform = source.get("platform")?.as_str()?.trim();
+    let video_id = source.get("videoId")?.as_str()?.trim();
+    if video_id.is_empty() {
+        return None;
     }
-    for caps in json_url.captures_iter(html) {
-        let value = decode_entities(&caps[1]).replace("\\/", "/");
-        if !found.contains(&value) {
-            found.push(value);
-        }
+    match platform {
+        "dailymotion" => Some((
+            format!("https://www.dailymotion.com/video/{video_id}"),
+            "dailymotion".to_string(),
+        )),
+        _ => None,
     }
-    found
 }
 
-fn page_title(html: &str) -> String {
-    let Some(title) = re(r"(?is)<title[^>]*>(.*?)</title>") else {
-        return String::new();
-    };
-    title
-        .captures(html)
-        .map(|caps| {
-            let raw = decode_entities(&caps[1]);
-            raw.split(" | ").next().unwrap_or(&raw).trim().to_string()
-        })
-        .unwrap_or_default()
+/// Every playable target in the site's order, Dailymotion first.
+pub fn playable_targets(body: &str, obf: &str) -> Result<Vec<(String, String)>, AppError> {
+    let sources = decrypt_sources(body, obf)?;
+    let mut targets: Vec<(String, String)> = sources.iter().filter_map(source_target).collect();
+    targets.sort_by_key(|(_, platform)| platform != "dailymotion");
+    Ok(targets)
 }
 
-fn protected_error(page_url: &str) -> AppError {
-    AppError::source_with(
-        "AnimeCube.live does not expose a playable URL in its episode page. Playback sources are fetched from a protected API that needs a signed-in session; choose another source or sign in on the site first.",
-        format!("requested page: {page_url}"),
-    )
-}
-
-/// Pure parser: episode page HTML → resolved media.
-pub fn resolved_from_html(html: &str, page_url: &str) -> Result<ResolvedMedia, AppError> {
-    for candidate in media_candidates(html) {
-        let url = absolute_media_url(&candidate);
-        let (platform, direct) = if let Some((direct, platform)) = dailymotion_direct(&url) {
-            (platform, direct)
-        } else {
-            let lower = url.to_ascii_lowercase();
-            let playable = lower.contains(".m3u8")
-                || lower.contains(".mp4")
-                || lower.contains(".webm")
-                || lower.contains(".mkv");
-            if !playable {
-                continue;
-            }
-            (String::new(), url)
-        };
-        let title = {
-            let found = page_title(html);
-            if found.is_empty() {
-                "AnimeCube episode".to_string()
-            } else {
-                found
-            }
-        };
-        return Ok(ResolvedMedia {
-            is_hls: is_hls_url(&direct),
-            url: direct,
-            title,
-            source: SOURCE_KEY.to_string(),
-            video_id: media_ids::extract_video_id(page_url),
-            platform,
-        });
-    }
-    Err(protected_error(page_url))
-}
-
-/// Fetch the episode page at play/download time, then resolve it.
+/// Fetch the episode's sources at play/download time and pick the best target.
+///
+/// Resolved URLs expire, so they are never persisted.
 pub async fn resolve(page_url: &str) -> Result<ResolvedMedia, AppError> {
-    let html = fetch_text(page_url).await?;
-    resolved_from_html(&html, page_url)
+    let code = episode_code(page_url).ok_or_else(|| {
+        AppError::source_with(
+            "That is not an animecube.live episode URL.",
+            page_url.to_string(),
+        )
+    })?;
+    let obf = obf_token();
+    let url = format!("{BASE}/api/watch/{code}/sources");
+    let body = fetch_text_with_headers(
+        &url,
+        &[(OBF_HEADER, obf.as_str()), ("Accept", "application/json")],
+    )
+    .await?;
+    let (target, platform) = playable_targets(&body, &obf)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| {
+            AppError::source_with(
+                "animecube.live did not offer a playable source for this episode.",
+                format!("{page_url} (episode {code})"),
+            )
+        })?;
+    Ok(ResolvedMedia {
+        is_hls: is_hls_url(&target),
+        url: target,
+        title: format!("AnimeCube episode {code}"),
+        source: SOURCE_KEY.to_string(),
+        video_id: media_ids::extract_video_id(page_url),
+        platform,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A real `/watch/ckvqqzn` page captured 2026-11-28 (player section). It
-    /// carries episode metadata but no direct media URL.
-    const LIVE_PAGE: &str =
-        include_str!("../../../../../tests/fixtures/animecube_live_episode.html");
+    const OBF: &str = "0123456789abcdef0123456789abcdef";
 
-    #[test]
-    fn dailymotion_embeds_are_normalised() {
-        assert_eq!(
-            dailymotion_direct(
-                "https://geo.dailymotion.com/player/x110cm.html?video=k7upvQNbFinl9LMYn4i"
-            ),
-            Some((
-                "https://www.dailymotion.com/video/k7upvQNbFinl9LMYn4i".to_string(),
-                "dailymotion".to_string()
-            ))
-        );
-        assert_eq!(
-            dailymotion_direct("https://www.dailymotion.com/embed/video/x8abc12?autoplay=1"),
-            Some((
-                "https://www.dailymotion.com/video/x8abc12".to_string(),
-                "dailymotion".to_string()
-            ))
-        );
-        assert_eq!(
-            dailymotion_direct("https://dai.ly/x8abc12"),
-            Some((
-                "https://www.dailymotion.com/video/x8abc12".to_string(),
-                "dailymotion".to_string()
-            ))
-        );
-        assert!(dailymotion_direct("https://example.com/video/x8abc12").is_none());
+    /// Build the same envelope the site sends.
+    fn encrypt(payload: &Value, obf: &str) -> String {
+        let digest = Sha256::digest(obf.as_bytes());
+        let cipher = Aes256Gcm::new_from_slice(&digest).expect("key");
+        let nonce = Nonce::try_from(&[7u8; 12][..]).expect("nonce");
+        let plain = serde_json::to_vec(payload).expect("json");
+        let encrypted = cipher.encrypt(&nonce, plain.as_slice()).expect("encrypt");
+        let mut bytes = nonce.to_vec();
+        bytes.extend_from_slice(&encrypted);
+        serde_json::json!({
+            "success": true,
+            "data": { "d": base64::engine::general_purpose::STANDARD.encode(bytes) }
+        })
+        .to_string()
     }
 
     #[test]
-    fn an_old_or_future_embed_still_resolves() {
-        let page = r#"
-            <html><head><title>Renegade Immortal Episode 1 | Anime Cube</title></head>
-            <body><iframe src="https://geo.dailymotion.com/player/x110cm.html?video=k7upvQNbFinl9LMYn4i"></iframe></body>
-        </html>"#;
-        let media = resolved_from_html(page, "https://animecube.live/watch/ckvqqzn")
-            .expect("the Dailymotion embed resolves");
-        assert_eq!(
-            media.url,
-            "https://www.dailymotion.com/video/k7upvQNbFinl9LMYn4i"
+    fn the_obf_token_is_32_lowercase_hex_chars() {
+        let token = obf_token();
+        assert_eq!(token.len(), 32);
+        assert!(
+            token
+                .chars()
+                .all(|ch| ch.is_ascii_hexdigit() && !ch.is_ascii_uppercase())
         );
-        assert_eq!(media.platform, "dailymotion");
-        assert_eq!(media.source, SOURCE_KEY);
-        assert!(media.video_id.starts_with("ac-"));
-        assert!(!media.is_hls);
+        assert_ne!(token, obf_token());
     }
 
     #[test]
-    fn hls_sources_are_flagged() {
-        let page = r#"<h1>Ep</h1><video src="https://cdn.example/master.m3u8"></video>"#;
-        let media = resolved_from_html(page, "https://animecube.live/watch/abc")
-            .expect("the HLS source resolves");
-        assert!(media.is_hls);
-        assert_eq!(media.url, "https://cdn.example/master.m3u8");
+    fn episode_codes_are_read_from_watch_urls() {
+        assert_eq!(
+            episode_code("https://animecube.live/watch/kkmeusy?x=1").as_deref(),
+            Some("kkmeusy")
+        );
+        assert_eq!(
+            episode_code("https://animecube.live/watch/kkmeusy/").as_deref(),
+            Some("kkmeusy")
+        );
+        assert_eq!(
+            episode_code("https://animecube.live/title/s45n2a5c7x").as_deref(),
+            Some("s45n2a5c7x")
+        );
+        assert_eq!(episode_code("https://animecube.live/"), None);
     }
 
     #[test]
-    fn the_live_protected_page_fails_with_a_copyable_error() {
-        let page = format!("https://{}/watch/ckvqqzn", "animecube.live");
+    fn the_sources_envelope_decrypts_with_the_same_token() {
+        let payload = serde_json::json!({
+            "releaseId": "rel_1",
+            "sources": [
+                { "platform": "internal", "videoId": "vid", "quality": "1080p" },
+                { "platform": "dailymotion", "videoId": "x9oo4ca", "quality": "4K",
+                  "privateId": "k2zx20Zcy5kECWDDfzc" }
+            ],
+            "capability": { "accessState": "available" }
+        });
+        let body = encrypt(&payload, OBF);
+        let targets = playable_targets(&body, OBF).expect("targets");
+        assert_eq!(
+            targets,
+            vec![(
+                "https://www.dailymotion.com/video/x9oo4ca".to_string(),
+                "dailymotion".to_string()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_wrong_token_cannot_decrypt_the_envelope() {
+        let body = encrypt(&serde_json::json!({"sources": []}), OBF);
         let error =
-            resolved_from_html(LIVE_PAGE, &page).expect_err("no direct URL on the live page");
-        assert!(error.message().contains("protected API"));
-        assert!(error.detail().contains(&page));
+            decrypt_sources(&body, "fedcba9876543210fedcba9876543210").expect_err("wrong key");
+        assert!(error.message().contains("could not decode"));
+    }
+
+    #[test]
+    fn inactive_and_superseded_sources_are_skipped() {
+        assert!(
+            source_target(&serde_json::json!({
+                "platform": "dailymotion", "videoId": "a", "inactive": true
+            }))
+            .is_none()
+        );
+        assert!(
+            source_target(&serde_json::json!({
+                "platform": "dailymotion", "videoId": "a", "supersededByVideoId": "b"
+            }))
+            .is_none()
+        );
+        assert!(
+            source_target(&serde_json::json!({
+                "platform": "internal", "videoId": "a"
+            }))
+            .is_none()
+        );
+        assert!(
+            source_target(&serde_json::json!({
+                "platform": "dailymotion", "videoId": "a"
+            }))
+            .is_some()
+        );
     }
 }

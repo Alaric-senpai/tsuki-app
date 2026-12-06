@@ -46,7 +46,7 @@ export function SourceTabs({
         {available.map((source) => (
           <DropdownMenuItem
             key={source.key}
-            onSelect={() => onSelect(source.key)}
+            onClick={() => onSelect(source.key)}
             className={source.key === active ? "bg-surface-high" : undefined}
           >
             {source.label}
