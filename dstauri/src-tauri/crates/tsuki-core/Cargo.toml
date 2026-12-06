@@ -1,6 +1,6 @@
 [package]
 name = "tsuki-core"
-version = "1.1.5"
+version = "1.1.6"
 description = "Tsuki core: config, SQLite catalog, remote sources and the download queue (no UI, no Tauri)"
 authors = ["Alaric senpai"]
 edition = "2024"
