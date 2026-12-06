@@ -169,6 +169,17 @@ pub(crate) fn client() -> Result<&'static reqwest::Client, AppError> {
 
 /// Fetch a page as text with the shared client.
 pub async fn fetch_text(url: &str) -> Result<String, AppError> {
+    fetch_text_with_headers(url, &[]).await
+}
+
+/// Fetch a page as text, adding extra request headers.
+///
+/// Some sources require a header the browser always sends (animecube.live's
+/// `X-Obf` token); everything else is identical to [`fetch_text`].
+pub async fn fetch_text_with_headers(
+    url: &str,
+    headers: &[(&str, &str)],
+) -> Result<String, AppError> {
     // A cached connectivity check keeps offline Explore searches from failing
     // with a confusing source-parser error. The probe is short and shared.
     crate::network::ensure_online().await?;
@@ -178,15 +189,14 @@ pub async fn fetch_text(url: &str) -> Result<String, AppError> {
     // Transient DNS/TLS/timeout failures are retried once. Status errors are
     // not: a 404 will not change on a second request.
     for attempt in 0..2 {
-        let response = match client
-            .get(url)
-            .header(
-                reqwest::header::ACCEPT,
-                "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
-            )
-            .send()
-            .await
-        {
+        let mut request = client.get(url).header(
+            reqwest::header::ACCEPT,
+            "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
+        );
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let response = match request.send().await {
             Ok(response) => response,
             Err(err) => {
                 last_transport_error = err.to_string();
