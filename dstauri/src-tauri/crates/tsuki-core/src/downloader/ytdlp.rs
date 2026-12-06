@@ -72,6 +72,8 @@ pub struct DownloadOptions {
 pub struct YtDlp {
     program: PathBuf,
     ffmpeg: Option<PathBuf>,
+    /// App data directory; the private temp root lives under it.
+    data_dir: Option<PathBuf>,
 }
 
 impl YtDlp {
@@ -119,7 +121,11 @@ impl YtDlp {
             exe_dir.as_deref(),
         );
 
-        Ok(Self { program, ffmpeg })
+        Ok(Self {
+            program,
+            ffmpeg,
+            data_dir: Some(data_dir.to_path_buf()),
+        })
     }
 
     /// Path to the yt-dlp program, for read-only metadata probes.
@@ -155,7 +161,21 @@ impl YtDlp {
         let print_file = unique_print_file(&options.save_dir);
         let args = build_args(options, &print_file, self.ffmpeg());
 
-        let mut child = Command::new(&self.program)
+        // Give the process a private temp root under the app data directory.
+        // A one-file yt-dlp unpacks itself into TMPDIR on every run; sharing
+        // the system /tmp leaks `_MEI*` dirs until the tmpfs is full and
+        // extraction fails. Falls back to the inherited environment when the
+        // directory cannot be created.
+        let mut command = Command::new(&self.program);
+        if let Some(data_dir) = self.data_dir.as_deref()
+            && let Ok(root) = super::tmp::prepare(data_dir)
+        {
+            command
+                .env("TMPDIR", &root)
+                .env("TEMP", &root)
+                .env("TMP", &root);
+        }
+        let mut child = command
             .args(&args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

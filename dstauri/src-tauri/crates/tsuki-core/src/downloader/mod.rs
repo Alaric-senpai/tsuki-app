@@ -9,6 +9,7 @@ pub mod disk;
 pub mod events;
 pub mod quality;
 pub mod queue;
+pub mod tmp;
 pub mod updater;
 pub mod ytdlp;
 
